@@ -9,6 +9,10 @@ client = TestClient(app)
 
 
 def test_phase3_to_phase7_pipeline() -> None:
+    system_status = client.get("/api/system/status")
+    assert system_status.status_code == 200
+    assert system_status.json()["market_data_provider"] == "mock"
+
     config_check = client.get("/api/system/config-check")
     assert config_check.status_code == 200
     safe_config = config_check.json()
