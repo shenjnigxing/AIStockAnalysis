@@ -1,3 +1,8 @@
+import os
+
+# Tests use deterministic fixtures explicitly; production/dev defaults remain AkShare.
+os.environ["MARKET_DATA_PROVIDER"] = "mock"
+
 import pytest
 
 from app.db.base import Base
