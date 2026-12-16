@@ -110,7 +110,7 @@ export default async function DataCenterPage() {
                   <tr key={job.job_id}>
                     <td><strong>{jobTypeLabel(job.job_type)}</strong></td>
                     <td><span className={`dataStatus status-${job.status}`}>{statusLabel(job.status)}</span></td>
-                    <td className="dataSummary" title={job.error_message || resultSummary(job.result)}>{job.status === "failed" ? "执行未完成，请查看诊断信息" : resultSummary(job.result)}</td>
+                    <td className="dataSummary">{job.status === "failed" ? "执行未完成，请在诊断中心查看原因" : resultSummary(job.result)}</td>
                     <td className="dataId">#{job.job_id}</td>
                   </tr>
                 ))}
@@ -133,7 +133,7 @@ export default async function DataCenterPage() {
                 <div className="qualityText">
                   <strong>{issueTypeLabel(issue.issue_type)}</strong>
                   <span>{issue.symbol ? `证券代码 ${issue.symbol}` : "市场数据"}</span>
-                  <p title={issue.detail}>{issue.detail.length > 100 ? `${issue.detail.slice(0, 100)}…` : issue.detail}</p>
+                  <p>{issue.issue_type === "daily_sync_failed" ? "行情更新未成功，请检查数据源连接后重试。" : "检测到数据异常，建议核对对应证券的行情记录。"}</p>
                 </div>
               </article>
             ))}
