@@ -240,7 +240,7 @@ export default async function LiveTradingPage() {
                 <tr key={String(o.order_id)}>
                   <td>{String(o.order_id)}</td>
                   <td>{String(o.symbol)}</td>
-                  <td>{String(o.side)}</td>
+                  <td>{String(o.side) === "buy" ? "买入" : String(o.side) === "sell" ? "卖出" : "—"}</td>
                   <td><span className="dataStatus">{orderStatusLabels[String(o.status)] ?? "处理中"}</span></td>
                   <td>{String(o.status) === "previewed" ? (
                     <div className="paperOrderAction"><ApiActionFieldsForm title="撤销该委托" path="/api/live/order/{order_id}/cancel" pathTemplate="/api/live/order/{order_id}/cancel" fields={[{ name: "order_id", label: "订单编号", kind: "number", defaultValue: Number(o.order_id), includeInPayload: false, required: true, hidden: true }]} buttonText="撤销" refreshAfterSuccess /></div>
