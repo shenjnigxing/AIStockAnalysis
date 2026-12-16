@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timedelta
+from datetime import datetime
 from statistics import mean
 
 from sqlalchemy import select
