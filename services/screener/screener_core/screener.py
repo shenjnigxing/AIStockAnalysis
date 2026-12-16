@@ -63,6 +63,7 @@ class ScreenerService:
         volume_ratio = quote.volume / avg_daily_volume if avg_daily_volume > 0 else 1.0
         amount_ratio = quote.amount / avg_daily_amount if avg_daily_amount > 0 else 1.0
         return {
+            "history_available": bool(bars),
             "volatility": round(volatility, 4),
             "volume_ratio": round(volume_ratio, 4),
             "amount_ratio": round(amount_ratio, 4),
@@ -89,6 +90,8 @@ class ScreenerService:
 
     def _build_tags(self, quote: RealtimeQuote, features: dict[str, float | bool]) -> list[str]:
         tags: list[str] = []
+        if not bool(features.get("history_available", False)):
+            tags.append("history_unavailable")
         if quote.change_pct >= 1.5:
             tags.append("momentum")
         if float(features["volume_ratio"]) >= 1.4:
@@ -103,6 +106,8 @@ class ScreenerService:
 
     def _build_risk_hints(self, quote: RealtimeQuote, features: dict[str, float | bool], min_amount: float) -> list[str]:
         risk_hints: list[str] = []
+        if not bool(features.get("history_available", False)):
+            risk_hints.append("missing_daily_history")
         if quote.change_pct >= 7.5 or float(features["volatility"]) >= 6.5:
             risk_hints.append("high_volatility")
         if quote.amount < max(500_000.0, min_amount * 0.8):
