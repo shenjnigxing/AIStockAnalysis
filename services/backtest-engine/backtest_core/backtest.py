@@ -94,6 +94,7 @@ class BacktestService:
         quantity = 0
         avg_price = 0.0
         holding_days = 0
+        total_holding_days = 0
         turnover_amount = 0.0
         fee_total = 0.0
         win_trades = 0
@@ -157,6 +158,7 @@ class BacktestService:
                 else:
                     loss_trades += 1
                 trade_profits.append(pnl)
+                total_holding_days += holding_days
                 self.db.add(
                     BacktestTrade(
                         job_id=job.id,
@@ -175,13 +177,12 @@ class BacktestService:
                 holding_days += 1
             equity = cash + quantity * current_close
             equity_curve.append(round(equity, 2))
-            self.db.add(
-                BacktestEquityCurve(
-                    job_id=job.id,
-                    point_time=datetime.combine(bar.trade_date, datetime.min.time()),
-                    equity=round(equity, 2),
-                )
+            equity_point = BacktestEquityCurve(
+                job_id=job.id,
+                point_time=datetime.combine(bar.trade_date, datetime.min.time()),
+                equity=round(equity, 2),
             )
+            self.db.add(equity_point)
 
         if quantity > 0:
             final_close = float(bars[-1].close)
@@ -199,6 +200,7 @@ class BacktestService:
             else:
                 loss_trades += 1
             trade_profits.append(pnl)
+            total_holding_days += holding_days
             self.db.add(
                 BacktestTrade(
                     job_id=job.id,
@@ -210,8 +212,12 @@ class BacktestService:
                 )
             )
             quantity = 0
+            # The final equity point must include forced-liquidation slippage and fees.
+            if equity_curve:
+                equity_curve[-1] = round(cash, 2)
+                equity_point.equity = round(cash, 2)
 
-        total_return = (equity_curve[-1] - init_cash) / max(init_cash, 1e-6) if equity_curve else 0.0
+        total_return = (cash - init_cash) / max(init_cash, 1e-6)
         benchmark_return = (
             (benchmark_curve[-1] - benchmark_curve[0]) / max(benchmark_curve[0], 1e-6)
             if len(benchmark_curve) >= 2
@@ -249,7 +255,7 @@ class BacktestService:
             "win_rate": round(win_rate, 4),
             "pnl_ratio": round(pnl_ratio, 4),
             "turnover": round(turnover_amount / max(init_cash, 1e-6), 4),
-            "avg_holding_days": round((holding_days / max(total_trades, 1)), 2),
+            "avg_holding_days": round((total_holding_days / max(total_trades, 1)), 2),
             "total_trades": total_trades,
             "slippage_impact": round(slippage_rate, 4),
             "cost_impact": round(fee_total / max(init_cash, 1e-6), 4),
