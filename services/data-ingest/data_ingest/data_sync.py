@@ -191,6 +191,14 @@ class DataSyncService:
                 if start > end:
                     continue
                 fetched_rows = self.adapter.fetch_daily_bars(symbol=symbol, start_date=start, end_date=end)
+                if not fetched_rows:
+                    self.db.add(
+                        DataQualityIssue(
+                            issue_type="daily_sync_empty",
+                            symbol=symbol,
+                            detail=f"range={start.isoformat()}..{end.isoformat()}",
+                        )
+                    )
                 rows = []
                 for row in fetched_rows:
                     if not _validate_ohlc_row(row):
