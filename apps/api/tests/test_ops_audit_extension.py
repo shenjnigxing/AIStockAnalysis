@@ -1,3 +1,5 @@
+from datetime import date, timedelta
+
 from fastapi.testclient import TestClient
 from sqlalchemy import desc, select
 
@@ -44,7 +46,21 @@ def test_init_and_risk_and_admin_and_backtest_audit() -> None:
     assert client.post("/api/risk/kill-switch/disable", json={"reason": "audit-test"}).status_code == 200
     assert client.post("/api/admin/backup").status_code == 200
     assert client.post("/api/admin/restore").status_code == 200
-    assert client.post("/api/backtest/run", json={"name": "audit-backtest", "initial_cash": 1000000}).status_code == 200
+    end_date = date.today()
+    start_date = end_date - timedelta(days=120)
+    history = client.post(
+        "/api/data/sync/daily",
+        json={"symbols": ["000001"], "start_date": start_date.isoformat(), "end_date": end_date.isoformat()},
+    )
+    assert history.status_code == 200
+    assert history.json()["result"]["rows"] >= 21
+    assert client.post("/api/backtest/run", json={
+        "name": "audit-backtest",
+        "symbol": "000001",
+        "start_date": start_date.isoformat(),
+        "end_date": end_date.isoformat(),
+        "initial_cash": 1000000,
+    }).status_code == 200
     assert client.post("/api/recommendation/run", json={"market_state": "neutral", "llm_enabled": False}).status_code == 200
 
     assert _latest_action("init.run_step") is not None
