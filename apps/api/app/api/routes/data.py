@@ -22,7 +22,7 @@ def _job_to_response(job) -> JobResponse:
         job_type=job.job_type,
         status=job.status,
         result=json.loads(job.result_json or "{}"),
-        error_message=job.error_message or None,
+        error_message=("数据同步失败，请检查数据源连接和同步参数；详细诊断已保留在服务端。" if job.status == "failed" else None),
     )
 
 
