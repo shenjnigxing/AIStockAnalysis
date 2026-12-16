@@ -19,6 +19,7 @@ export default async function DashboardPage() {
   const readiness = drRes.data as Record<string, unknown>;
   const checklist = (readiness.checklist ?? {}) as Record<string, boolean>;
   const statusText = (value: unknown) => ({ ok: "正常", degraded: "需关注", unavailable: "不可用", partial: "部分就绪", ready: "已就绪" } as Record<string, string>)[String(value)] ?? "未知";
+  const providerText = (value: unknown) => ({ mock: "模拟演示", akshare: "AkShare 真实行情", eastmoney: "东方财富适配", openai_compat: "OpenAI 兼容模型" } as Record<string, string>)[String(value)] ?? "未配置";
   const checklistLabels: Record<string, string> = {
     backup_available: "存在可用备份",
     kill_switch_control_ready: "紧急停机控制可用",
@@ -33,7 +34,7 @@ export default async function DashboardPage() {
       <section className="campusMetricRow">
         <div className="metricCard">
           <small>系统状态</small>
-          <strong>{String(statusRes.data.status ?? "unknown")}</strong>
+          <strong>{statusText(statusRes.data.status)}</strong>
         </div>
         <div className="metricCard">
           <small>推荐条目</small>
@@ -45,11 +46,11 @@ export default async function DashboardPage() {
         </div>
         <div className="metricCard">
           <small>运行模式</small>
-          <strong>{String(statusRes.data.environment ?? "dev")}</strong>
+          <strong>{String(statusRes.data.environment ?? "dev") === "dev" ? "本地开发" : "生产环境"}</strong>
         </div>
         <div className="metricCard">
           <small>运行健康</small>
-          <strong>{String(runtimeRes.data.status ?? "unknown")}</strong>
+          <strong>{statusText(runtimeRes.data.status)}</strong>
         </div>
         <div className="metricCard">
           <small>灾备就绪分</small>
@@ -60,11 +61,11 @@ export default async function DashboardPage() {
         <section className="card dashboardPanel">
           <div className="dashboardPanelHeading"><div><h2>系统信息</h2><p>当前应用运行环境与接入模式</p></div><span className="dataStatus">{statusText(system.status)}</span></div>
           <div className="dashboardFacts">
-            <div><span>应用服务</span><strong>{String(system.app_name ?? "投研系统")}</strong></div>
+            <div><span>应用服务</span><strong>投研服务</strong></div>
             <div><span>运行环境</span><strong>{String(system.environment ?? "未知") === "dev" ? "本地开发" : String(system.environment ?? "未知")}</strong></div>
-            <div><span>行情数据源</span><strong>{String(system.market_data_provider ?? "未配置") === "mock" ? "模拟行情（演示）" : String(system.market_data_provider ?? "未配置")}</strong></div>
-            <div><span>券商接入</span><strong>{String(system.broker_provider ?? "未配置") === "mock" ? "模拟券商" : String(system.broker_provider ?? "未配置")}</strong></div>
-            <div><span>分析模型</span><strong>{String(system.llm_provider ?? "未配置") === "mock" ? "本地模拟" : String(system.llm_provider ?? "未配置")}</strong></div>
+            <div><span>行情数据源</span><strong>{providerText(system.market_data_provider)}</strong></div>
+            <div><span>券商接入</span><strong>{providerText(system.broker_provider)}</strong></div>
+            <div><span>分析模型</span><strong>{providerText(system.llm_provider)}</strong></div>
           </div>
         </section>
         <section className="card dashboardPanel">
