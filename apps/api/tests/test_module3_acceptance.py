@@ -1,3 +1,5 @@
+from datetime import date, timedelta
+
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -7,10 +9,21 @@ client = TestClient(app)
 
 
 def test_module3_backtest_metrics_and_compare() -> None:
+    end_date = date.today()
+    start_date = end_date - timedelta(days=120)
+    history = client.post(
+        "/api/data/sync/daily",
+        json={"symbols": ["000001", "600000"], "start_date": start_date.isoformat(), "end_date": end_date.isoformat()},
+    )
+    assert history.status_code == 200
+    assert history.json()["result"]["rows"] >= 42
+
     payload_a = {
         "name": "module3-bt-a",
         "type": "recommendation",
         "symbol": "000001",
+        "start_date": start_date.isoformat(),
+        "end_date": end_date.isoformat(),
         "initial_cash": 1_000_000,
         "position_limit": 0.3,
         "commission": 0.0003,
@@ -21,6 +34,8 @@ def test_module3_backtest_metrics_and_compare() -> None:
         "name": "module3-bt-b",
         "type": "strategy",
         "symbol": "600000",
+        "start_date": start_date.isoformat(),
+        "end_date": end_date.isoformat(),
         "initial_cash": 1_000_000,
         "position_limit": 0.4,
         "commission": 0.0002,
