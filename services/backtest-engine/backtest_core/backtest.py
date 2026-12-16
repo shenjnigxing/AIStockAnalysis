@@ -35,52 +35,30 @@ class BacktestService:
     def __init__(self, db: Session) -> None:
         self.db = db
 
-    def _load_bars(self, symbol: str, start_date: str | None, end_date: str | None, fallback_days: int = 90) -> list[DailyBar]:
+    def _load_bars(self, symbol: str, start_date: str | None, end_date: str | None) -> list[DailyBar]:
         stmt = select(DailyBar).where(DailyBar.symbol == symbol)
         if start_date:
             stmt = stmt.where(DailyBar.trade_date >= start_date)
         if end_date:
             stmt = stmt.where(DailyBar.trade_date <= end_date)
         bars = list(self.db.scalars(stmt.order_by(DailyBar.trade_date)).all())
-        if bars:
-            return bars
-
-        seed_price = 10.0 + (sum(ord(ch) for ch in symbol) % 400) / 100.0
-        now = datetime.utcnow()
-        mock: list[DailyBar] = []
-        price = seed_price
-        for i in range(fallback_days):
-            drift = 0.0015 * ((i % 13) - 6) + 0.0008 * ((i % 5) - 2)
-            price = max(2.0, price * (1 + drift))
-            high = price * (1 + 0.014 + (i % 4) * 0.002)
-            low = price * (1 - 0.012 - (i % 3) * 0.0015)
-            open_price = (high + low) / 2
-            volume = 2_000_000 + i * 3_000
-            amount = volume * price
-            mock.append(
-                DailyBar(
-                    symbol=symbol,
-                    trade_date=(now - timedelta(days=fallback_days - i)).date(),
-                    open=round(open_price, 4),
-                    high=round(high, 4),
-                    low=round(low, 4),
-                    close=round(price, 4),
-                    volume=volume,
-                    amount=round(amount, 2),
-                )
-            )
-        return mock
+        return bars
 
     def run(self, payload: dict) -> BacktestJob:
         name = payload.get("name", f"backtest-{datetime.utcnow().strftime('%Y%m%d%H%M%S')}")
-        job = BacktestJob(name=name, job_type=payload.get("type", "strategy"), params_json=json.dumps(payload, ensure_ascii=True))
-        self.db.add(job)
-        self.db.flush()
-
         symbol = str(payload.get("symbol", "000001"))
         start_date = payload.get("start_date")
         end_date = payload.get("end_date")
         bars = self._load_bars(symbol=symbol, start_date=start_date, end_date=end_date)
+        if len(bars) < 21:
+            raise ValueError(
+                f"{symbol} 在所选区间只有 {len(bars)} 条已入库日线，至少需要 21 条才能执行该策略回测。"
+                "请先同步真实日线行情；系统不会生成模拟 K 线补齐历史数据。"
+            )
+
+        job = BacktestJob(name=name, job_type=payload.get("type", "strategy"), params_json=json.dumps(payload, ensure_ascii=True))
+        self.db.add(job)
+        self.db.flush()
 
         init_cash = float(payload.get("initial_cash", 1_000_000))
         commission_rate = float(payload.get("commission", 0.0003))
