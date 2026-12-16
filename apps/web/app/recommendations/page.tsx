@@ -13,12 +13,15 @@ export default async function RecommendationsPage() {
   ]);
   const items = recsRes.data.items;
   const pageState = resolvePageState([recsRes, configRes], items.length > 0);
+  const llmConfig = configRes.data.llm ?? {};
+  const llmProvider = typeof llmConfig.provider === "string" ? llmConfig.provider : "未配置";
+  const llmEnabled = llmProvider !== "mock" && llmConfig.api_key_configured === true;
 
   return (
     <main className="container">
       <h1>推荐榜单</h1>
       <AutoRefresh intervalSeconds={20} />
-      <PageStateBanner state={pageState} detail={`推荐条数=${items.length}`} />
+      <PageStateBanner state={pageState} detail={pageState === "ready" ? "推荐数据已加载" : "推荐数据暂不可用，请检查数据与服务状态"} />
       <div className="card">
         <ApiActionFieldsForm
           title="执行推荐流水线"
@@ -50,11 +53,16 @@ export default async function RecommendationsPage() {
           buttonText="运行推荐"
         />
       </div>
-      <div className="card">
-        <h2>LLM运行配置</h2>
-        <pre>{JSON.stringify(configRes.data.llm ?? {}, null, 2)}</pre>
-      </div>
-      <div className="card">
+      <section className="card recommendationConfig">
+        <div><h2>分析模型状态</h2><p>模型仅提供辅助解释，不直接决定量化分数。</p></div>
+        <div className="recommendationConfigFacts">
+          <span>模型服务</span><strong>{llmEnabled ? "已启用" : "未启用"}</strong>
+          <span>当前提供方</span><strong>{llmProvider === "mock" ? "本地模拟" : llmProvider === "openai_compat" ? "OpenAI 兼容接口" : llmProvider}</strong>
+          <span>运行状态</span><strong>{configRes.ok ? "配置检查已完成" : "配置暂不可读取"}</strong>
+        </div>
+      </section>
+      <div className="card recommendationTableCard">
+        <div className="recommendationTableHeading"><div><h2>最新研究结果</h2><p>按本次推荐运行的综合评分排序</p></div><span>{items.length} 个标的</span></div>
         <table className="table">
           <thead>
             <tr>
@@ -74,9 +82,10 @@ export default async function RecommendationsPage() {
                 </td>
                 <td>{String(r.recommendation_level)}</td>
                 <td>{String(r.total_score)}</td>
-                <td>{String(r.action_suggestion)}</td>
+                <td>{({ execute: "执行前复核", execute_with_caution: "谨慎观察", watch_breakout: "观察突破", observe: "持续观察", research: "进一步研究", avoid: "暂不考虑" } as Record<string, string>)[String(r.action_suggestion)] ?? "待评估"}</td>
               </tr>
             ))}
+            {!items.length && <tr><td colSpan={5} className="dataEmpty">暂无推荐结果。请先完成候选筛选，再运行推荐分析。</td></tr>}
           </tbody>
         </table>
       </div>
