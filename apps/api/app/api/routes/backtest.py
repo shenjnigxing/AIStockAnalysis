@@ -12,7 +12,10 @@ router = APIRouter()
 @router.post("/run")
 def run_backtest(payload: dict, db: Session = Depends(get_db)) -> dict:
     service = BacktestService(db)
-    job = service.run(payload)
+    try:
+        job = service.run(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {"job_id": job.id, "status": job.status}
 
 
