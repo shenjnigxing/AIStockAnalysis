@@ -124,6 +124,7 @@ class ScreenerRun(Base):
     mode: Mapped[str] = mapped_column(String(32), default="intraday")
     status: Mapped[str] = mapped_column(String(32), default="completed")
     filters_json: Mapped[str] = mapped_column(Text, default="{}")
+    source_provider: Mapped[str] = mapped_column(String(32), default="unknown", server_default="unknown", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
