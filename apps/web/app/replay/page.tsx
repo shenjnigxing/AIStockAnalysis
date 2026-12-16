@@ -41,12 +41,19 @@ export default async function ReplayPage({ searchParams }: ReplayPageProps) {
     : { data: { by_source: {}, by_level: {}, by_outcome: {} }, ok: true, error: null };
   const records = recordsRes.data.items;
   const pageState = resolvePageState([daysRes, recordsRes, summaryRes], days.length > 0 || records.length > 0);
+  const summary = summaryRes.data;
+  const sourceLabels: Record<string, string> = { recommendation: "策略推荐", paper_order: "模拟委托", live_order: "实盘委托", risk_event: "风险事件", unknown: "其他" };
+  const levelLabels: Record<string, string> = { A: "A级", B: "B级", C: "C级", D: "D级" };
+  const outcomeLabels: Record<string, string> = { filled: "已成交", cancelled: "已撤销", rejected: "已拒绝", accepted: "已受理", pass: "风控通过", pass_with_warning: "警告通过", manual_review_required: "人工复核", reject: "风控拦截", unknown: "未分类" };
+  const sourceEntries = Object.entries(summary.by_source ?? {}) as Array<[string, number]>;
+  const levelEntries = Object.entries(summary.by_level ?? {}) as Array<[string, number]>;
+  const outcomeEntries = Object.entries(summary.by_outcome ?? {}) as Array<[string, number]>;
 
   return (
     <main className="container">
       <h1>复盘中心</h1>
       <AutoRefresh intervalSeconds={30} />
-      <PageStateBanner state={pageState} detail={`交易日数=${days.length}; 记录数=${records.length}`} />
+      <PageStateBanner state={pageState} detail={selectedDay ? `已选择交易日 ${selectedDay}，当前 ${records.length} 条复盘记录` : "暂无可复盘的交易日"} />
       <div className="grid">
         <div className="card">
           <h2>筛选器</h2>
@@ -79,8 +86,8 @@ export default async function ReplayPage({ searchParams }: ReplayPageProps) {
               <Link href={`/replay${buildReplayQuery({ day: selectedDay, source_type: "live_order" })}`}>仅实盘</Link>
               <Link href={`/replay${buildReplayQuery({ day: selectedDay, source_type: "risk_event" })}`}>仅风控</Link>
               <Link href={`/replay${buildReplayQuery({ day: selectedDay, recommendation_level: "A" })}`}>等级A</Link>
-              <Link href={`/replay${buildReplayQuery({ day: selectedDay, outcome: "filled" })}`}>结果filled</Link>
-              <Link href={`/replay${buildReplayQuery({ day: selectedDay, symbol: "000001" })}`}>股票000001</Link>
+              <Link href={`/replay${buildReplayQuery({ day: selectedDay, outcome: "filled" })}`}>已成交</Link>
+              <Link href={`/replay${buildReplayQuery({ day: selectedDay, symbol: "000001" })}`}>平安银行 000001</Link>
               <Link href={`/replay${buildReplayQuery({ day: selectedDay, strategy_key: "platform_breakout" })}`}>战法平台突破</Link>
               <a
                 href={`${apiBase}/api/replay/export/${selectedDay}${buildReplayQuery({
@@ -113,9 +120,21 @@ export default async function ReplayPage({ searchParams }: ReplayPageProps) {
             </div>
           ) : null}
         </div>
-        <div className="card">
+        <div className="card replaySummaryCard">
           <h2>当日汇总</h2>
-          <pre>{JSON.stringify(summaryRes.data, null, 2)}</pre>
+          <p className="panelDescription">按事件来源、推荐等级和执行结果统计</p>
+          <div className="replaySummaryGroup">
+            <h3>事件来源</h3>
+            <div className="replaySummaryChips">{sourceEntries.length ? sourceEntries.map(([key, count]) => <span key={key}>{sourceLabels[key] ?? "其他"} <strong>{count}</strong></span>) : <span>暂无来源统计</span>}</div>
+          </div>
+          <div className="replaySummaryGroup">
+            <h3>推荐等级</h3>
+            <div className="replaySummaryChips">{levelEntries.length ? levelEntries.map(([key, count]) => <span key={key}>{levelLabels[key] ?? key} <strong>{count}</strong></span>) : <span>暂无等级统计</span>}</div>
+          </div>
+          <div className="replaySummaryGroup">
+            <h3>执行结果</h3>
+            <div className="replaySummaryChips">{outcomeEntries.length ? outcomeEntries.map(([key, count]) => <span key={key}>{outcomeLabels[key] ?? "其他"} <strong>{count}</strong></span>) : <span>暂无结果统计</span>}</div>
+          </div>
         </div>
         <div className="card">
           <h2>复盘明细</h2>
@@ -133,10 +152,10 @@ export default async function ReplayPage({ searchParams }: ReplayPageProps) {
               {records.map((item, index) => (
                 <tr key={`${String(item.symbol)}-${index}`}>
                   <td>{String(item.symbol ?? "-")}</td>
-                  <td>{String(item.source_type ?? "-")}</td>
+                  <td>{sourceLabels[String(item.source_type ?? "")] ?? "其他"}</td>
                   <td>{String(item.strategy_key ?? "-")}</td>
-                  <td>{String(item.recommendation_level ?? "-")}</td>
-                  <td>{String(item.outcome ?? "-")}</td>
+                  <td>{levelLabels[String(item.recommendation_level ?? "")] ?? String(item.recommendation_level ?? "-")}</td>
+                  <td>{outcomeLabels[String(item.outcome ?? "")] ?? "其他"}</td>
                 </tr>
               ))}
             </tbody>
