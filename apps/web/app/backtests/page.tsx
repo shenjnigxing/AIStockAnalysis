@@ -26,7 +26,7 @@ export default async function BacktestsPage() {
       : {};
   const dailyReturns = detail?.granularity?.daily_returns ?? [];
   const rollingDrawdowns = detail?.granularity?.rolling_drawdown ?? [];
-  const tradeDistribution = detail?.granularity?.trade_distribution ?? {};
+  const tradeDistribution = detail?.granularity?.trade_distribution ?? { buy_count: 0, sell_count: 0, avg_trade_notional: 0 };
   const latestDailyReturn = dailyReturns.length ? dailyReturns[dailyReturns.length - 1].return : null;
   const maxRollingDrawdown = rollingDrawdowns.reduce((max, item) => Math.max(max, item.drawdown), 0);
   const jobOptions = jobs.map((job) => ({
