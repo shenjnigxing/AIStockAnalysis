@@ -5,6 +5,7 @@ from statistics import mean
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.db.models import BacktestEquityCurve, BacktestJob, BacktestReport, BacktestTrade, DailyBar
 from app.services.audit import write_audit
 
@@ -36,7 +37,7 @@ class BacktestService:
         self.db = db
 
     def _load_bars(self, symbol: str, start_date: str | None, end_date: str | None) -> list[DailyBar]:
-        stmt = select(DailyBar).where(DailyBar.symbol == symbol)
+        stmt = select(DailyBar).where(DailyBar.symbol == symbol, DailyBar.source_provider == settings.market_data_provider)
         if start_date:
             start_value = date.fromisoformat(start_date) if isinstance(start_date, str) else start_date
             stmt = stmt.where(DailyBar.trade_date >= start_value)
