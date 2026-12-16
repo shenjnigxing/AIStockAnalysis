@@ -13,7 +13,7 @@ def init_db() -> None:
     # Add market-data provenance to existing databases without dropping history.
     with engine.begin() as connection:
         inspector = inspect(connection)
-        for table_name in ("daily_bars", "minute_bars", "realtime_quotes"):
+        for table_name in ("daily_bars", "minute_bars", "realtime_quotes", "screener_runs"):
             columns = {column["name"] for column in inspector.get_columns(table_name)}
             if "source_provider" not in columns:
                 connection.execute(
