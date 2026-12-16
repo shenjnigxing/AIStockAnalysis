@@ -6,6 +6,7 @@ from statistics import mean
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.db.models import DailyBar, RealtimeQuote, ScreenerCandidate, ScreenerPreset, ScreenerRun
 
 
@@ -38,7 +39,7 @@ class ScreenerService:
     def _recent_daily_bars(self, symbol: str, limit: int = 20) -> list[DailyBar]:
         return list(
             self.db.scalars(
-                select(DailyBar).where(DailyBar.symbol == symbol).order_by(desc(DailyBar.trade_date)).limit(limit)
+                select(DailyBar).where(DailyBar.symbol == symbol, DailyBar.source_provider == settings.market_data_provider).order_by(desc(DailyBar.trade_date)).limit(limit)
             ).all()
         )
 
@@ -119,7 +120,7 @@ class ScreenerService:
         self.db.add(run)
         self.db.flush()
 
-        quotes = self.db.scalars(select(RealtimeQuote).order_by(desc(RealtimeQuote.quote_time)).limit(2000)).all()
+        quotes = self.db.scalars(select(RealtimeQuote).where(RealtimeQuote.source_provider == settings.market_data_provider).order_by(desc(RealtimeQuote.quote_time)).limit(2000)).all()
         latest_by_symbol: dict[str, RealtimeQuote] = {}
         for q in quotes:
             if q.symbol not in latest_by_symbol:
