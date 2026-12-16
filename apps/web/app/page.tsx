@@ -32,7 +32,8 @@ export default async function HomePage() {
           <div className="homeStatusDivider" />
           <dl>
             <div><dt>运行环境</dt><dd>{apiStatus.environment === "dev" ? "本地开发" : apiStatus.environment || "未识别"}</dd></div>
-            <div><dt>行情通道</dt><dd>{apiStatus.broker_provider === "mock" ? "模拟数据通道" : apiStatus.broker_provider || "未配置"}</dd></div>
+            <div><dt>行情数据源</dt><dd>{apiStatus.market_data_provider === "mock" ? "模拟行情（演示）" : apiStatus.market_data_provider || "未配置"}</dd></div>
+            <div><dt>券商接入</dt><dd>{apiStatus.broker_provider === "mock" ? "模拟券商" : apiStatus.broker_provider || "未配置"}</dd></div>
             <div><dt>AI 分析</dt><dd>{apiStatus.llm_provider === "mock" ? "模拟模型" : apiStatus.llm_provider || "未配置"}</dd></div>
           </dl>
           <small>状态信息来自当前运行服务，不代表行情数据已完成校验。</small>
