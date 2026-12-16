@@ -28,6 +28,7 @@ export type ActionField = {
   required?: boolean;
   payloadKey?: string;
   includeInPayload?: boolean;
+  hidden?: boolean;
 };
 
 function setByPath(target: Record<string, unknown>, keyPath: string, value: unknown): void {
@@ -158,7 +159,7 @@ export function ApiActionFieldsForm({
       <h3>{title}</h3>
       {fields.length > 0 ? (
         <div className="fieldGrid">
-          {fields.map((field) => {
+          {fields.filter((field) => !field.hidden).map((field) => {
             const value = values[field.name];
             return (
               <label key={field.name} className="formRow">
