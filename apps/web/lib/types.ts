@@ -3,6 +3,7 @@ export type ApiHealth = {
   app_name?: string;
   environment?: string;
   broker_provider?: string;
+  market_data_provider?: string;
   llm_provider?: string;
 };
 
