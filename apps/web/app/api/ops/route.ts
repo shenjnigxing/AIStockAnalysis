@@ -52,7 +52,7 @@ export async function POST(request: NextRequest) {
       error: response.ok ? null : `http_${response.status}`,
       data: response.ok ? data : null
     });
-  } catch (error) {
+  } catch {
     return NextResponse.json({
       ok: false,
       status: 502,
