@@ -15,6 +15,7 @@ def get_system_status() -> dict:
         "status": "ok",
         "app_name": settings.app_name,
         "environment": settings.app_env,
+        "market_data_provider": settings.market_data_provider,
         "broker_provider": settings.broker_provider,
         "market_data_provider": settings.market_data_provider,
         "llm_provider": settings.llm_provider,
