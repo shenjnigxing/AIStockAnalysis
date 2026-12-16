@@ -28,11 +28,19 @@ def test_phase3_to_phase7_pipeline() -> None:
     ).json()
     assert len(eval_res["items"]) >= 20
 
+    # A second screener snapshot must not mix historical candidates into one recommendation run.
+    second_screen = client.post("/api/screener/run", json={"mode": "intraday", "filters": {"top_n": 20, "min_change_pct": -5}})
+    assert second_screen.status_code == 200
+
     # Recommendation
-    rec_run = client.post("/api/recommendation/run", json={"market_state": "neutral", "llm_enabled": True}).json()
+    rec_response = client.post("/api/recommendation/run", json={"market_state": "neutral", "llm_enabled": True})
+    assert rec_response.status_code == 200
+    rec_run = rec_response.json()
     assert "recommendation_run_id" in rec_run
     rec_top = client.get("/api/recommendation/top?limit=10").json()["items"]
     assert len(rec_top) >= 1
+    rec_symbols = [row["symbol"] for row in rec_top]
+    assert len(rec_symbols) == len(set(rec_symbols))
 
     # Backtest
     bt = client.post("/api/backtest/run", json={"name": "smoke-bt", "initial_cash": 1000000}).json()
@@ -50,6 +58,9 @@ def test_phase3_to_phase7_pipeline() -> None:
         json={"symbol": "000001", "side": "buy", "price": 10, "quantity": 100, "recommendation_level": "B"},
     ).json()
     assert "order_id" in order
+    cancel = client.post(f"/api/paper/orders/{order['order_id']}/cancel")
+    assert cancel.status_code == 200
+    assert cancel.json()["order_id"] == order["order_id"]
     assert client.get("/api/paper/positions").status_code == 200
 
     # Live trading and kill switch
