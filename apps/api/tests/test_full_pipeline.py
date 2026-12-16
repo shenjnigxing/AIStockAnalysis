@@ -7,6 +7,13 @@ client = TestClient(app)
 
 
 def test_phase3_to_phase7_pipeline() -> None:
+    config_check = client.get("/api/system/config-check")
+    assert config_check.status_code == 200
+    safe_config = config_check.json()
+    assert "postgres" not in safe_config and "redis" not in safe_config
+    assert "base_url" not in safe_config.get("llm", {})
+    assert "model" not in safe_config.get("llm", {})
+
     # Data sync bootstrap
     assert client.post("/api/data/sync/master", json={"force_full": False}).status_code == 200
     assert client.post("/api/data/sync/realtime", json={"symbols": ["000001", "600000"]}).status_code == 200
