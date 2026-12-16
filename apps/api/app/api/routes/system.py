@@ -26,7 +26,7 @@ def get_config_check() -> dict:
         "environment": settings.app_env,
         "dependencies": {
             "database_configured": bool(settings.database_url),
-            "cache_configured": bool(settings.redis_url),
+            "cache_configured": bool(settings.redis_host),
         },
         "llm": {
             "provider": settings.llm_provider,
