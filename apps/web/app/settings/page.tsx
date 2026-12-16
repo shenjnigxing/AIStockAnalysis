@@ -116,6 +116,7 @@ export default async function SettingsPage() {
           <h2>系统配置检查</h2>
           <div className="dashboardFacts">
             <div><span>运行环境</span><strong>{String(configCheck.environment ?? "未知") === "dev" ? "本地开发" : String(configCheck.environment ?? "未知")}</strong></div>
+            <div><span>行情数据源</span><strong>{String(configCheck.market_data_provider ?? "未知") === "mock" ? "模拟行情（演示）" : String(configCheck.market_data_provider ?? "未知")}</strong></div>
             <div><span>模型服务</span><strong>{String(llm.provider ?? "未配置") === "mock" ? "本地模拟" : String(llm.provider ?? "未配置")}</strong></div>
             <div><span>模型密钥</span><strong>{llm.api_key_configured === true ? "已配置" : "未配置"}</strong></div>
           </div>
