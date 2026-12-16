@@ -208,7 +208,7 @@ class ScreenerService:
         return preset
 
     def latest_candidates(self) -> list[ScreenerCandidate]:
-        run = self.db.scalar(select(ScreenerRun).order_by(desc(ScreenerRun.created_at)))
+        run = self.db.scalar(select(ScreenerRun).where(ScreenerRun.source_provider == settings.market_data_provider).order_by(desc(ScreenerRun.created_at)))
         if run is None:
             return []
         stmt = select(ScreenerCandidate).where(ScreenerCandidate.screener_run_id == run.id).order_by(ScreenerCandidate.rank_no)
