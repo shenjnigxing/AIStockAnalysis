@@ -141,7 +141,7 @@ export default async function DataCenterPage() {
                 <div className="qualityText">
                   <strong>{issueTypeLabel(issue.issue_type)}</strong>
                   <span>{issue.symbol ? `证券代码 ${issue.symbol}` : "市场数据"}</span>
-                  <p>{issue.issue_type === "daily_sync_failed" ? "行情更新未成功，请检查数据源连接后重试。" : "检测到数据异常，建议核对对应证券的行情记录。"}</p>
+                  <p>{issue.issue_type === "daily_sync_failed" ? "行情更新未成功，请检查数据源连接后重试。" : issue.issue_type === "daily_sync_empty" ? "数据源未返回所选区间的日线记录，请核对代码与日期范围。" : "检测到数据异常，建议核对对应证券的行情记录。"}</p>
                 </div>
               </article>
             ))}
