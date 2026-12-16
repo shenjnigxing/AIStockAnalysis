@@ -112,7 +112,9 @@ def _get_or_create_checkpoint(db: Session, job_type: str, scope_key: str) -> Syn
 
 def _list_symbols(db: Session) -> list[str]:
     symbols = db.scalars(select(StockMaster.symbol).where(StockMaster.is_active.is_(True)).limit(200)).all()
-    return list(symbols) if symbols else ["000001", "600000", "600519"]
+    if not symbols:
+        raise RuntimeError("证券主数据为空，请先成功同步证券主数据，不能使用默认证券列表代替真实数据。")
+    return list(symbols)
 
 
 def _validate_ohlc_row(row: dict[str, Any]) -> bool:
