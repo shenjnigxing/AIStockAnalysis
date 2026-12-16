@@ -12,12 +12,24 @@ export default async function DashboardPage() {
   ]);
   const recs = recsRes.data.items;
   const pageState = resolvePageState([statusRes, recsRes, runtimeRes, drRes], recs.length > 0 && statusRes.data.status !== "不可达");
+  const system = statusRes.data as Record<string, unknown>;
+  const runtime = runtimeRes.data as Record<string, unknown>;
+  const services = (runtime.services ?? {}) as Record<string, unknown>;
+  const resilience = (runtime.resilience ?? {}) as Record<string, unknown>;
+  const readiness = drRes.data as Record<string, unknown>;
+  const checklist = (readiness.checklist ?? {}) as Record<string, boolean>;
+  const statusText = (value: unknown) => ({ ok: "正常", degraded: "需关注", unavailable: "不可用", partial: "部分就绪", ready: "已就绪" } as Record<string, string>)[String(value)] ?? "未知";
+  const checklistLabels: Record<string, string> = {
+    backup_available: "存在可用备份",
+    kill_switch_control_ready: "紧急停机控制可用",
+    audit_log_writable: "审计日志可写"
+  };
 
   return (
     <main className="container">
       <h1>总览看板</h1>
       <AutoRefresh intervalSeconds={20} />
-      <PageStateBanner state={pageState} detail={`推荐条数=${recs.length}`} />
+      <PageStateBanner state={pageState} detail={pageState === "ready" ? "核心研究服务已响应" : "部分服务或研究数据暂不可用"} />
       <section className="campusMetricRow">
         <div className="metricCard">
           <small>系统状态</small>
@@ -44,50 +56,43 @@ export default async function DashboardPage() {
           <strong>{String(drRes.data.score ?? 0)}</strong>
         </div>
       </section>
-      <div className="grid">
-        <div className="card">
-          <h2>系统信息</h2>
-          <pre>{JSON.stringify(statusRes.data, null, 2)}</pre>
-        </div>
-        <div className="card">
-          <h2>推荐榜单（前六）</h2>
-          <p>数量：{recs.length}</p>
-          <table className="table">
-            <thead>
-              <tr>
-                <th>代码</th>
-                <th>等级</th>
-                <th>总分</th>
-              </tr>
-            </thead>
-            <tbody>
-              {recs.slice(0, 6).map((r) => (
-                <tr key={String(r.symbol)}>
-                  <td>{String(r.symbol)}</td>
-                  <td>{String(r.recommendation_level)}</td>
-                  <td>{String(r.total_score)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="card">
-          <h2>运行提示</h2>
+      <div className="dashboardWorkspace">
+        <section className="card dashboardPanel">
+          <div className="dashboardPanelHeading"><div><h2>系统信息</h2><p>当前应用运行环境与接入模式</p></div><span className="dataStatus">{statusText(system.status)}</span></div>
+          <div className="dashboardFacts">
+            <div><span>应用服务</span><strong>{String(system.app_name ?? "投研系统")}</strong></div>
+            <div><span>运行环境</span><strong>{String(system.environment ?? "未知") === "dev" ? "本地开发" : String(system.environment ?? "未知")}</strong></div>
+            <div><span>行情通道</span><strong>{String(system.broker_provider ?? "未配置") === "mock" ? "模拟通道" : String(system.broker_provider ?? "未配置")}</strong></div>
+            <div><span>分析模型</span><strong>{String(system.llm_provider ?? "未配置") === "mock" ? "本地模拟" : String(system.llm_provider ?? "未配置")}</strong></div>
+          </div>
+        </section>
+        <section className="card dashboardPanel">
+          <div className="dashboardPanelHeading"><div><h2>运行健康</h2><p>服务连通性与备份状态</p></div><span className="dataStatus">{statusText(runtime.status)}</span></div>
+          <div className="dashboardServiceList">
+            {Object.entries(services).map(([key, value]) => <div key={key}><span>{key === "api" ? "应用接口" : key === "db" ? "数据库" : key}</span><strong>{statusText(value)}</strong></div>)}
+          </div>
+          <div className="dashboardFacts">
+            <div><span>备份数量</span><strong>{String(resilience.backup_count ?? 0)}</strong></div>
+            <div><span>24小时内备份</span><strong>{resilience.fresh_backup_within_24h === true ? "是" : "否"}</strong></div>
+            <div className="dashboardFactWide"><span>最近备份</span><strong>{String(resilience.latest_backup_at || "暂无备份")}</strong></div>
+          </div>
+        </section>
+        <section className="card dashboardPanel">
+          <div className="dashboardPanelHeading"><div><h2>灾备就绪</h2><p>关键恢复能力检查</p></div><span className="dataStatus">{statusText(readiness.status)}</span></div>
+          <div className="readinessScore"><strong>{String(readiness.score ?? 0)}<small> / 100</small></strong><span>就绪评分</span></div>
+          <div className="dashboardChecklist">
+            {Object.entries(checklist).map(([key, passed]) => <div key={key}><span>{checklistLabels[key] ?? "其他检查项"}</span><strong className={passed ? "isPassed" : "isPending"}>{passed ? "通过" : "未通过"}</strong></div>)}
+          </div>
+          <p className="dashboardNote">最近备份标识：{String(readiness.latest_backup_marker || "暂无")}</p>
+        </section>
+        <section className="card dashboardPanel dashboardTips">
+          <h2>研究工作提示</h2>
           <ul className="portalList">
-            <li>若推荐数量为 0，请先在扫描器执行一轮候选池生成。</li>
-            <li>盘中建议开启自动刷新并结合通知中心关注风控事件。</li>
-            <li>出现异常时优先查看数据中心同步任务与系统配置检查。</li>
+            <li>推荐数量为 0 时，先在市场扫描中生成候选池。</li>
+            <li>盘中关注策略信号与风险事件，不将模拟行情当作实时行情。</li>
+            <li>备份状态未就绪时，先完成数据备份再进行高风险操作。</li>
           </ul>
-        </div>
-        <div className="card">
-          <h2>运行健康</h2>
-          <pre>{JSON.stringify(runtimeRes.data, null, 2)}</pre>
-        </div>
-        <div className="card">
-          <h2>灾备就绪</h2>
-          <pre>{JSON.stringify(drRes.data, null, 2)}</pre>
-        </div>
-      </div>
-    </main>
+        </section>
+      </div>    </main>
   );
 }
