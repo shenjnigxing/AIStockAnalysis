@@ -93,6 +93,7 @@ export default async function DashboardPage() {
             <li>备份状态未就绪时，先完成数据备份再进行高风险操作。</li>
           </ul>
         </section>
-      </div>    </main>
+      </div>
+    </main>
   );
 }
