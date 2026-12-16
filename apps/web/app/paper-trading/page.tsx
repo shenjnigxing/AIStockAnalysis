@@ -96,15 +96,7 @@ export default async function PaperTradingPage() {
             ]}
             buttonText="提交下单"
           />
-          <ApiActionFieldsForm
-            title="撤销订单"
-            path="/api/paper/orders/{order_id}/cancel"
-            pathTemplate="/api/paper/orders/{order_id}/cancel"
-            fields={[
-              { name: "order_id", label: "订单ID", kind: "number", defaultValue: 1, includeInPayload: false, required: true }
-            ]}
-            buttonText="执行撤单"
-          />
+
         </div>
         <div className="card">
           <h2>账户资产</h2>
@@ -147,6 +139,7 @@ export default async function PaperTradingPage() {
                   <td>{String(p.avg_price)}</td>
                 </tr>
               ))}
+              {!orders.length && <tr><td colSpan={5} className="dataEmpty">暂无模拟订单。</td></tr>}
             </tbody>
           </table>
         </div>
@@ -159,6 +152,7 @@ export default async function PaperTradingPage() {
                 <th>代码</th>
                 <th>方向</th>
                 <th>状态</th>
+                <th>操作</th>
               </tr>
             </thead>
             <tbody>
@@ -167,7 +161,10 @@ export default async function PaperTradingPage() {
                   <td>{String(o.order_id)}</td>
                   <td>{String(o.symbol)}</td>
                   <td>{String(o.side)}</td>
-                  <td>{String(o.status)}</td>
+                  <td><span className="dataStatus">{({ pending: "待成交", open: "待成交", filled: "已成交", cancelled: "已撤销", rejected: "已拒绝" } as Record<string, string>)[String(o.status)] ?? "处理中"}</span></td>
+                  <td>{["pending", "open"].includes(String(o.status)) ? (
+                    <ApiActionFieldsForm title="撤销该订单" path="/api/paper/orders/{order_id}/cancel" pathTemplate="/api/paper/orders/{order_id}/cancel" fields={[{ name: "order_id", label: "订单编号", kind: "number", defaultValue: Number(o.order_id), includeInPayload: false, required: true, hidden: true }]} buttonText="撤销" refreshAfterSuccess />
+                  ) : <span className="mutedText">—</span>}</td>
                 </tr>
               ))}
             </tbody>
