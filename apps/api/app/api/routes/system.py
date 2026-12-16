@@ -23,19 +23,13 @@ def get_system_status() -> dict:
 @router.get("/config-check")
 def get_config_check() -> dict:
     return {
-        "app_env": settings.app_env,
-        "postgres": {
-            "host": settings.postgres_host,
-            "port": settings.postgres_port,
-        },
-        "redis": {
-            "host": settings.redis_host,
-            "port": settings.redis_port,
+        "environment": settings.app_env,
+        "dependencies": {
+            "database_configured": bool(settings.database_url),
+            "cache_configured": bool(settings.redis_url),
         },
         "llm": {
             "provider": settings.llm_provider,
-            "model": settings.llm_openai_model,
-            "base_url": settings.llm_openai_base_url,
             "api_key_configured": bool(settings.llm_openai_api_key),
         },
     }
