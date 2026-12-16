@@ -56,6 +56,8 @@ export default async function BacktestsPage() {
     return typeof value === "string" ? value : "—";
   };
 
+  const jobTypeLabels: Record<string, string> = { strategy: "策略回测", recommendation: "推荐策略回测", portfolio: "组合回测" };
+
   const statusLabel = (status: unknown) => {
     const normalized = String(status).toLowerCase();
     const labels: Record<string, string> = {
@@ -123,7 +125,7 @@ export default async function BacktestsPage() {
                         <td><span className="jobId">#{String(job.job_id)}</span></td>
                         <td><strong>{String(job.name)}</strong></td>
                         <td><span className={`statusChip status-${String(job.status).toLowerCase()}`}>{statusLabel(job.status)}</span></td>
-                        <td>{String(job.type)}</td>
+                        <td>{jobTypeLabels[String(job.type)] ?? "策略回测"}</td>
                       </tr>
                     ))}
                   </tbody>
