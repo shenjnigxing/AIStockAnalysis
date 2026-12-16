@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.db.models import DailyBar, RecommendationResult, RecommendationRun, ScreenerCandidate, StrategyDefinition, StrategyRun, StrategySignal, RealtimeQuote
 from app.services.audit import write_audit
 from app.services.llm_explainer import get_llm_explainer
@@ -82,7 +83,7 @@ class RecommendationService:
         rows = list(
             self.db.scalars(
                 select(RealtimeQuote)
-                .where(RealtimeQuote.symbol.in_(symbols))
+                .where(RealtimeQuote.symbol.in_(symbols), RealtimeQuote.source_provider == settings.market_data_provider)
                 .order_by(desc(RealtimeQuote.quote_time))
             ).all()
         )
@@ -97,7 +98,7 @@ class RecommendationService:
         for symbol in symbols:
             bars = list(
                 self.db.scalars(
-                    select(DailyBar).where(DailyBar.symbol == symbol).order_by(desc(DailyBar.trade_date)).limit(limit)
+                    select(DailyBar).where(DailyBar.symbol == symbol, DailyBar.source_provider == settings.market_data_provider).order_by(desc(DailyBar.trade_date)).limit(limit)
                 ).all()
             )
             bars.reverse()
