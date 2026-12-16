@@ -38,7 +38,9 @@ class RiskService:
 
     def update_config(self, payload: dict) -> RiskConfig:
         conf = self.get_config()
-        conf.config_json = json.dumps(payload, ensure_ascii=True)
+        current = json.loads(conf.config_json)
+        current.update(payload)
+        conf.config_json = json.dumps(current, ensure_ascii=True)
         conf.updated_at = datetime.utcnow()
         write_audit(self.db, action="risk.config_update", detail="updated=true")
         self.db.commit()
