@@ -121,7 +121,7 @@ class ScreenerService:
         return risk_hints
 
     def run(self, filters: dict, mode: str = "intraday") -> ScreenerRun:
-        run = ScreenerRun(mode=mode, status="completed", filters_json=json.dumps(filters, ensure_ascii=True))
+        run = ScreenerRun(mode=mode, status="completed", filters_json=json.dumps(filters, ensure_ascii=True), source_provider=settings.market_data_provider)
         self.db.add(run)
         self.db.flush()
 
