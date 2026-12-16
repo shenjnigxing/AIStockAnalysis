@@ -13,7 +13,13 @@ export default async function BacktestsPage() {
     ? await fetchApiResult(`/api/backtest/report/${String(latestJob.job_id)}/detail`, null)
     : { data: null, ok: true, error: null };
   const report = reportRes.data;
-  const detail = detailRes.data as { granularity?: Record<string, unknown> } | null;
+  const detail = detailRes.data as {
+    granularity?: {
+      daily_returns?: Array<{ point_time: string; return: number }>;
+      rolling_drawdown?: Array<{ point_time: string; drawdown: number }>;
+      trade_distribution?: { buy_count?: number; sell_count?: number; avg_trade_notional?: number };
+    };
+  } | null;
   const reportMetrics =
     report && typeof report === "object" && "metrics" in report
       ? (report as { metrics: Record<string, unknown> }).metrics
@@ -25,11 +31,24 @@ export default async function BacktestsPage() {
   const completedJobs = jobs.filter((job) => String(job.status).toLowerCase() === "completed").length;
   const runningJobs = jobs.filter((job) => ["running", "pending"].includes(String(job.status).toLowerCase())).length;
 
-  const formatMetric = (value: unknown) => {
+  const metricLabels: Record<string, string> = {
+    total_return: "累计收益率", annual_return: "年化收益率", benchmark_return: "基准收益率",
+    excess_return: "超额收益率", max_drawdown: "最大回撤", volatility: "年化波动率",
+    downside_volatility: "下行波动率", sharpe: "夏普比率", sortino: "索提诺比率",
+    calmar: "卡玛比率", win_rate: "胜率", pnl_ratio: "盈亏比", turnover: "换手率",
+    avg_holding_days: "平均持仓天数", total_trades: "交易次数", slippage_impact: "滑点率",
+    cost_impact: "交易成本占比", capacity_hint: "策略容量提示"
+  };
+  const percentageMetrics = new Set(["total_return", "annual_return", "benchmark_return", "excess_return", "max_drawdown", "volatility", "downside_volatility", "win_rate", "turnover", "slippage_impact", "cost_impact"]);
+  const formatMetric = (key: string, value: unknown) => {
     if (typeof value === "number") {
-      return new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 4 }).format(value);
+      const formatted = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 }).format(
+        percentageMetrics.has(key) ? value * 100 : value
+      );
+      return percentageMetrics.has(key) ? formatted + "%" : formatted;
     }
-    return typeof value === "string" ? value : JSON.stringify(value);
+    if (key === "capacity_hint") return ({ low: "较低", medium: "中等", high: "较高" } as Record<string, string>)[String(value)] ?? "未评估";
+    return typeof value === "string" ? value : "—";
   };
 
   const statusLabel = (status: unknown) => {
@@ -136,7 +155,7 @@ export default async function BacktestsPage() {
           ) : (
             <div className="metricList">
               {Object.entries(reportMetrics).map(([key, value]) => (
-                <div className="metricItem" key={key}><span>{key}</span><strong>{formatMetric(value)}</strong></div>
+                <div className="metricItem" key={key}><span>{metricLabels[key] ?? "其他指标"}</span><strong>{formatMetric(key, value)}</strong></div>
               ))}
             </div>
           )}
@@ -150,7 +169,14 @@ export default async function BacktestsPage() {
           {!detail ? (
             <p>无法读取任务 #{String(latestJob.job_id)} 的细粒度报告。</p>
           ) : (
-            <pre>{JSON.stringify(detail.granularity ?? {}, null, 2)}</pre>
+            <div className="backtestGranularity">
+              <div className="granularityMetric"><span>日收益样本</span><strong>{detail.granularity?.daily_returns?.length ?? 0}</strong></div>
+              <div className="granularityMetric"><span>最新单日收益</span><strong>{typeof detail.granularity?.daily_returns?.at(-1)?.return === "number" ? (detail.granularity.daily_returns.at(-1)!.return * 100).toFixed(2) + "%" : "—"}</strong></div>
+              <div className="granularityMetric"><span>区间最大回撤</span><strong>{typeof detail.granularity?.rolling_drawdown?.reduce((max, item) => Math.max(max, item.drawdown), 0) === "number" ? (detail.granularity.rolling_drawdown.reduce((max, item) => Math.max(max, item.drawdown), 0) * 100).toFixed(2) + "%" : "—"}</strong></div>
+              <div className="granularityMetric"><span>买入 / 卖出笔数</span><strong>{detail.granularity?.trade_distribution?.buy_count ?? 0} / {detail.granularity?.trade_distribution?.sell_count ?? 0}</strong></div>
+              <div className="granularityMetric"><span>平均成交金额</span><strong>{new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 0 }).format(detail.granularity?.trade_distribution?.avg_trade_notional ?? 0)}</strong></div>
+              <p className="granularityNote">细粒度指标基于本次回测产生的成交与净值序列。</p>
+            </div>
           )}
             </div>
           </div>}
