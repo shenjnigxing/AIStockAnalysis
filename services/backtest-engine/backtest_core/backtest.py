@@ -1,5 +1,5 @@
 import json
-from datetime import datetime
+from datetime import date, datetime
 from statistics import mean
 
 from sqlalchemy import select
@@ -38,9 +38,11 @@ class BacktestService:
     def _load_bars(self, symbol: str, start_date: str | None, end_date: str | None) -> list[DailyBar]:
         stmt = select(DailyBar).where(DailyBar.symbol == symbol)
         if start_date:
-            stmt = stmt.where(DailyBar.trade_date >= start_date)
+            start_value = date.fromisoformat(start_date) if isinstance(start_date, str) else start_date
+            stmt = stmt.where(DailyBar.trade_date >= start_value)
         if end_date:
-            stmt = stmt.where(DailyBar.trade_date <= end_date)
+            end_value = date.fromisoformat(end_date) if isinstance(end_date, str) else end_date
+            stmt = stmt.where(DailyBar.trade_date <= end_value)
         bars = list(self.db.scalars(stmt.order_by(DailyBar.trade_date)).all())
         return bars
 
