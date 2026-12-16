@@ -75,6 +75,11 @@ export default async function DataCenterPage() {
   const completed = jobs.filter((job) => job.status === "completed").length;
   const failed = jobs.filter((job) => job.status === "failed").length;
   const latest = jobs[0];
+  const rangeEnd = new Date();
+  const rangeStart = new Date(rangeEnd);
+  rangeStart.setDate(rangeStart.getDate() - 120);
+  const defaultEndDate = rangeEnd.toISOString().slice(0, 10);
+  const defaultStartDate = rangeStart.toISOString().slice(0, 10);
 
   return (
     <main className="container dataCenterPage">
@@ -144,7 +149,7 @@ export default async function DataCenterPage() {
 
       <section className="dataPanel dataActionsPanel">
         <div className="dataPanelHeader">
-          <div><h2>数据同步</h2><p>按需更新证券基础信息与实时行情</p></div>
+          <div><h2>数据同步</h2><p>按需更新证券基础信息、历史日线与实时行情</p></div>
         </div>
         <div className="dataActionGrid">
           <div className="dataActionCard">
@@ -154,6 +159,15 @@ export default async function DataCenterPage() {
           </div>
           <div className="dataActionCard">
             <div className="dataActionIcon">02</div>
+            <div><h3>历史日线行情</h3><p>为回测、策略验证和历史复盘补齐真实日线数据。</p></div>
+            <ApiActionFieldsForm title="日线行情同步" path="/api/data/sync/daily" fields={[
+              { name: "symbols", label: "证券代码", kind: "csv", defaultValue: "000001,600000", placeholder: "多个代码以逗号分隔", required: true },
+              { name: "start_date", label: "开始日期", kind: "text", defaultValue: defaultStartDate, required: true },
+              { name: "end_date", label: "结束日期", kind: "text", defaultValue: defaultEndDate, required: true }
+            ]} buttonText="同步历史日线" />
+          </div>
+          <div className="dataActionCard">
+            <div className="dataActionIcon">03</div>
             <div><h3>实时行情快照</h3><p>获取指定证券的最新行情数据。</p></div>
             <ApiActionFieldsForm title="实时行情同步" path="/api/data/sync/realtime" fields={[{ name: "symbols", label: "证券代码", kind: "csv", defaultValue: "000001,600000", placeholder: "多个代码以逗号分隔" }]} buttonText="开始同步" />
           </div>
