@@ -139,7 +139,6 @@ export default async function PaperTradingPage() {
                   <td>{String(p.avg_price)}</td>
                 </tr>
               ))}
-              {!orders.length && <tr><td colSpan={5} className="dataEmpty">暂无模拟订单。</td></tr>}
             </tbody>
           </table>
         </div>
@@ -167,6 +166,7 @@ export default async function PaperTradingPage() {
                   ) : <span className="mutedText">—</span>}</td>
                 </tr>
               ))}
+              {!orders.length && <tr><td colSpan={5} className="dataEmpty">暂无模拟订单。</td></tr>}
             </tbody>
           </table>
         </div>
