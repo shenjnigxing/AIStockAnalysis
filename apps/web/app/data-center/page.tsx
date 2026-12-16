@@ -4,94 +4,161 @@ import { PageStateBanner } from "../components/page-state-banner";
 import { fetchApiResult } from "../../lib/api";
 import { resolvePageState } from "../../lib/view-state";
 
+type DataJob = {
+  job_id: number;
+  job_type: string;
+  status: string;
+  result?: Record<string, unknown>;
+  error_message?: string | null;
+};
+
+type QualityIssue = {
+  id: number;
+  issue_type: string;
+  symbol: string;
+  detail: string;
+  created_at: string;
+};
+
+function jobTypeLabel(value: string): string {
+  const labels: Record<string, string> = {
+    master: "证券主数据",
+    realtime: "实时行情",
+    daily: "日线行情",
+    minute: "分钟行情"
+  };
+  return labels[value] ?? "数据同步";
+}
+
+function statusLabel(value: string): string {
+  const labels: Record<string, string> = {
+    completed: "已完成",
+    failed: "失败",
+    running: "进行中",
+    queued: "排队中",
+    pending: "等待执行"
+  };
+  return labels[value] ?? "状态未知";
+}
+
+function resultSummary(result?: Record<string, unknown>): string {
+  if (!result) return "暂无结果摘要";
+  const rows = typeof result.rows === "number" ? result.rows : null;
+  const symbols = typeof result.symbols === "number" ? result.symbols : null;
+  const failed = Array.isArray(result.failed_symbols) ? result.failed_symbols.length : null;
+  const parts: string[] = [];
+  if (rows !== null) parts.push(`更新 ${rows} 条`);
+  if (symbols !== null) parts.push(`${symbols} 只证券`);
+  if (failed !== null && failed > 0) parts.push(`${failed} 只失败`);
+  return parts.length ? parts.join(" · ") : "任务已返回结果";
+}
+
+function issueTypeLabel(value: string): string {
+  const labels: Record<string, string> = {
+    daily_sync_failed: "日线行情同步失败",
+    missing_data: "行情数据缺失",
+    duplicate_data: "重复数据",
+    invalid_price: "价格异常",
+    stale_data: "数据过期"
+  };
+  return labels[value] ?? "数据质量异常";
+}
+
 export default async function DataCenterPage() {
   const [jobsRes, issuesRes] = await Promise.all([
-    fetchApiResult("/api/data/jobs", { items: [] as Array<Record<string, unknown>> }),
-    fetchApiResult("/api/data/quality/issues", { items: [] as Array<Record<string, unknown>> })
+    fetchApiResult<{ items: DataJob[] }>("/api/data/jobs", { items: [] }),
+    fetchApiResult<{ items: QualityIssue[] }>("/api/data/quality/issues", { items: [] })
   ]);
-  const jobs = jobsRes.data.items;
-  const issues = issuesRes.data.items;
+  const jobs = jobsRes.data.items ?? [];
+  const issues = issuesRes.data.items ?? [];
   const pageState = resolvePageState([jobsRes, issuesRes], jobs.length > 0 || issues.length > 0);
+  const completed = jobs.filter((job) => job.status === "completed").length;
+  const failed = jobs.filter((job) => job.status === "failed").length;
+  const latest = jobs[0];
 
   return (
-    <main className="container">
-      <h1>数据中心</h1>
-      <AutoRefresh intervalSeconds={20} />
-      <PageStateBanner state={pageState} detail={`任务数=${jobs.length}; 问题数=${issues.length}`} />
-      <div className="grid">
-        <div className="card">
-          <h2>同步任务</h2>
-          <p>数量：{jobs.length}</p>
-          <table className="table">
-            <thead>
-              <tr>
-                <th>编号</th>
-                <th>类型</th>
-                <th>状态</th>
-                <th>结果</th>
-              </tr>
-            </thead>
-            <tbody>
-              {jobs.slice(0, 20).map((job) => (
-                <tr key={String(job.job_id)}>
-                  <td>{String(job.job_id)}</td>
-                  <td>{String(job.job_type)}</td>
-                  <td>{String(job.status)}</td>
-                  <td>{JSON.stringify(job.result ?? {})}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+    <main className="container dataCenterPage">
+      <div className="dataCenterHeading">
+        <div>
+          <span className="eyebrow">MARKET DATA OPERATIONS</span>
+          <h1>数据中心</h1>
+          <p>统一管理行情同步、证券主数据与数据质量。</p>
         </div>
-        <div className="card">
-          <h2>数据质量问题</h2>
-          <p>数量：{issues.length}</p>
-          <table className="table">
-            <thead>
-              <tr>
-                <th>编号</th>
-                <th>类型</th>
-                <th>代码</th>
-                <th>详情</th>
-              </tr>
-            </thead>
-            <tbody>
-              {issues.slice(0, 20).map((issue) => (
-                <tr key={String(issue.id)}>
-                  <td>{String(issue.id)}</td>
-                  <td>{String(issue.issue_type)}</td>
-                  <td>{String(issue.symbol)}</td>
-                  <td>{String(issue.detail)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="card">
-          <h2>快捷操作</h2>
-          <ApiActionFieldsForm
-            title="同步主数据"
-            path="/api/data/sync/master"
-            fields={[
-              { name: "force_full", label: "强制全量同步", kind: "boolean", defaultValue: false }
-            ]}
-            buttonText="执行主数据同步"
-          />
-          <ApiActionFieldsForm
-            title="同步实时快照"
-            path="/api/data/sync/realtime"
-            fields={[
-              {
-                name: "symbols",
-                label: "股票代码（逗号分隔）",
-                kind: "csv",
-                defaultValue: "000001,600000"
-              }
-            ]}
-            buttonText="执行实时同步"
-          />
-        </div>
+        <div className="dataCenterUpdated">每 20 秒自动刷新</div>
       </div>
+      <AutoRefresh intervalSeconds={20} />
+      <PageStateBanner state={pageState} detail={pageState === "ready" ? "数据服务连接正常" : "部分数据暂不可用，请检查数据服务状态"} />
+
+      <section className="dataMetricGrid" aria-label="数据中心概览">
+        <article className="dataMetric"><span>同步任务</span><strong>{jobs.length}</strong><small>最近加载的任务记录</small></article>
+        <article className="dataMetric"><span>执行成功</span><strong className="positive">{completed}</strong><small>已完成的同步任务</small></article>
+        <article className="dataMetric"><span>执行失败</span><strong className={failed ? "negative" : ""}>{failed}</strong><small>需要关注的任务</small></article>
+        <article className="dataMetric"><span>质量问题</span><strong className={issues.length ? "negative" : ""}>{issues.length}</strong><small>待排查的问题记录</small></article>
+      </section>
+
+      <section className="dataCenterColumns">
+        <div className="dataPanel dataJobsPanel">
+          <div className="dataPanelHeader">
+            <div><h2>同步任务</h2><p>查看最近的数据更新记录与执行结果</p></div>
+            <span className="dataCount">{jobs.length} 条记录</span>
+          </div>
+          <div className="dataTableWrap">
+            <table className="dataTable">
+              <thead><tr><th>任务类型</th><th>状态</th><th>执行结果</th><th>任务编号</th></tr></thead>
+              <tbody>
+                {jobs.slice(0, 20).map((job) => (
+                  <tr key={job.job_id}>
+                    <td><strong>{jobTypeLabel(job.job_type)}</strong></td>
+                    <td><span className={`dataStatus status-${job.status}`}>{statusLabel(job.status)}</span></td>
+                    <td className="dataSummary">{job.status === "failed" ? "执行未完成，请在诊断中心查看原因" : resultSummary(job.result)}</td>
+                    <td className="dataId">#{job.job_id}</td>
+                  </tr>
+                ))}
+                {!jobs.length && <tr><td colSpan={4} className="dataEmpty">暂无同步记录。可以从右侧发起一次数据同步。</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          {latest && <div className="dataPanelFoot">最近任务：{jobTypeLabel(latest.job_type)} · {statusLabel(latest.status)}</div>}
+        </div>
+
+        <aside className="dataPanel dataQualityPanel">
+          <div className="dataPanelHeader">
+            <div><h2>数据质量</h2><p>需要关注的数据问题</p></div>
+            <span className="dataCount">{issues.length} 项</span>
+          </div>
+          <div className="qualityList">
+            {issues.slice(0, 12).map((issue) => (
+              <article className="qualityItem" key={issue.id}>
+                <span className="qualityDot" />
+                <div className="qualityText">
+                  <strong>{issueTypeLabel(issue.issue_type)}</strong>
+                  <span>{issue.symbol ? `证券代码 ${issue.symbol}` : "市场数据"}</span>
+                  <p>{issue.issue_type === "daily_sync_failed" ? "行情更新未成功，请检查数据源连接后重试。" : "检测到数据异常，建议核对对应证券的行情记录。"}</p>
+                </div>
+              </article>
+            ))}
+            {!issues.length && <div className="dataEmpty">当前没有待处理的数据质量问题。</div>}
+          </div>
+        </aside>
+      </section>
+
+      <section className="dataPanel dataActionsPanel">
+        <div className="dataPanelHeader">
+          <div><h2>数据同步</h2><p>按需更新证券基础信息与实时行情</p></div>
+        </div>
+        <div className="dataActionGrid">
+          <div className="dataActionCard">
+            <div className="dataActionIcon">01</div>
+            <div><h3>证券主数据</h3><p>更新证券代码、名称及市场基础信息。</p></div>
+            <ApiActionFieldsForm title="主数据同步" path="/api/data/sync/master" fields={[{ name: "force_full", label: "执行全量更新", kind: "boolean", defaultValue: false }]} buttonText="开始同步" />
+          </div>
+          <div className="dataActionCard">
+            <div className="dataActionIcon">02</div>
+            <div><h3>实时行情快照</h3><p>获取指定证券的最新行情数据。</p></div>
+            <ApiActionFieldsForm title="实时行情同步" path="/api/data/sync/realtime" fields={[{ name: "symbols", label: "证券代码", kind: "csv", defaultValue: "000001,600000", placeholder: "多个代码以逗号分隔" }]} buttonText="开始同步" />
+          </div>
+        </div>
+      </section>
     </main>
   );
 }
