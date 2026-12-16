@@ -54,6 +54,9 @@ def _risk_from_tags(tags: list[str], market_state: str) -> tuple[float, list[str
     if "market_state_conflict" in tags:
         score += 8.0
         reasons.append("当前市场状态与战法冲突")
+    if "missing_daily_history" in tags:
+        score += 10.0
+        reasons.append("缺少足够的历史日线数据")
     if market_state == "weak":
         score += 6.0
     elif market_state == "panic":
