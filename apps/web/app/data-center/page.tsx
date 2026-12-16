@@ -92,7 +92,7 @@ export default async function DataCenterPage() {
           <h1>数据中心</h1>
           <p>统一管理行情同步、证券主数据与数据质量。</p>
         </div>
-        <div className="dataCenterUpdated"><span className={marketProvider === "mock" ? "dataStatus status-failed" : "dataStatus status-completed"}>{marketProvider === "mock" ? "模拟行情 · 演示模式" : marketProvider === "akshare" ? "AkShare 行情源" : `行情源：${marketProvider}`}</span><span>每 20 秒自动刷新</span></div>
+        <div className="dataCenterUpdated"><span className={marketProvider === "mock" ? "dataStatus status-running" : "dataStatus"}>{marketProvider === "mock" ? "模拟行情 · 演示模式" : marketProvider === "akshare" ? "AkShare 真实数据源配置" : `行情源：${marketProvider}`}</span><span>每 20 秒自动刷新</span></div>
       </div>
       <AutoRefresh intervalSeconds={20} />
       <PageStateBanner state={pageState} detail={pageState === "ready" ? "数据服务连接正常" : "部分数据暂不可用，请检查数据服务状态"} />
