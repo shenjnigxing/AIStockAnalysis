@@ -1,0 +1,48 @@
+name: Quality checks
+
+on:
+  push:
+    branches: [codex/alibaba-nav-algo-upgrade]
+  pull_request:
+    branches: [codex/alibaba-nav-algo-upgrade]
+
+jobs:
+  api-tests:
+    runs-on: ubuntu-latest
+    env:
+      APP_ENV: test
+      MARKET_DATA_PROVIDER: mock
+      BROKER_PROVIDER: mock
+      LLM_PROVIDER: mock
+      DATABASE_URL: sqlite:///./test_stock_assistant.db
+      PYTHONPATH: ${{ github.workspace }}/apps/api:${{ github.workspace }}/services/data-ingest:${{ github.workspace }}/services/recommendation-engine:${{ github.workspace }}/services/strategy-engine:${{ github.workspace }}/services/screener:${{ github.workspace }}/services/backtest-engine:${{ github.workspace }}/services/paper-trading:${{ github.workspace }}/services/risk-engine:${{ github.workspace }}/services/broker-adapter:${{ github.workspace }}/services/notification-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - name: Install API dependencies
+        run: python -m pip install -r apps/api/requirements.txt
+      - name: Run API regression tests
+        working-directory: apps/api
+        run: python -m pytest -q tests
+
+  web-build:
+    runs-on: ubuntu-latest
+    env:
+      API_BASE_URL: http://127.0.0.1:8000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install web dependencies
+        working-directory: apps/web
+        run: npm ci
+      - name: Build web application
+        working-directory: apps/web
+        run: npm run build
