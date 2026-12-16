@@ -1,3 +1,5 @@
+from datetime import date, timedelta
+
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -39,6 +41,19 @@ def test_phase3_to_phase7_pipeline() -> None:
     assert client.post("/api/data/sync/master", json={"force_full": False}).status_code == 200
     assert client.post("/api/data/sync/realtime", json={"symbols": ["000001", "600000"]}).status_code == 200
 
+    # Backtests must not invent historical candles when no persisted daily bars exist.
+    missing_history = client.post("/api/backtest/run", json={"name": "missing-history", "symbol": "000001"})
+    assert missing_history.status_code == 409
+    history_end = date.today()
+    history_start = history_end - timedelta(days=120)
+    daily_sync = client.post(
+        "/api/data/sync/daily",
+        json={"symbols": ["000001"], "start_date": history_start.isoformat(), "end_date": history_end.isoformat()},
+    )
+    assert daily_sync.status_code == 200
+    assert daily_sync.json()["status"] == "completed"
+    assert daily_sync.json()["result"]["rows"] >= 21
+
     # Screener and strategies
     run = client.post("/api/screener/run", json={"mode": "intraday", "filters": {"top_n": 20, "min_change_pct": -5}}).json()
     assert run["status"] == "completed"
@@ -71,7 +86,9 @@ def test_phase3_to_phase7_pipeline() -> None:
     assert len(rec_symbols) == len(set(rec_symbols))
 
     # Backtest
-    bt = client.post("/api/backtest/run", json={"name": "smoke-bt", "initial_cash": 1000000}).json()
+    bt_response = client.post("/api/backtest/run", json={"name": "smoke-bt", "symbol": "000001", "start_date": history_start.isoformat(), "end_date": history_end.isoformat(), "initial_cash": 1000000})
+    assert bt_response.status_code == 200
+    bt = bt_response.json()
     assert bt["status"] == "completed"
     assert client.get(f"/api/backtest/report/{bt['job_id']}").status_code == 200
 
