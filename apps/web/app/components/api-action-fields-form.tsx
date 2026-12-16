@@ -214,7 +214,15 @@ export function ApiActionFieldsForm({
       </button>
       {result ? (
         <p className={result.ok ? "actionFeedback actionFeedbackSuccess" : "actionFeedback actionFeedbackError"} role="status">
-          {result.ok ? "操作已完成，数据列表将在刷新后更新。" : "操作未完成。请检查数据源连接或稍后重试；技术诊断信息已保留在服务端日志。"}
+          {result.ok
+            ? "操作已完成，数据列表将在刷新后更新。"
+            : result.status === 409
+              ? "当前数据条件不满足。请检查历史行情是否已同步、参数范围是否有效。"
+              : result.status === 404
+                ? "目标记录不存在或已处理，请刷新列表后重试。"
+                : result.status >= 500
+                  ? "服务暂不可用，请检查后端连接；详细诊断仅保留在服务端。"
+                  : "操作未完成，请核对输入内容后重试。"}
         </p>
       ) : null}
     </div>
