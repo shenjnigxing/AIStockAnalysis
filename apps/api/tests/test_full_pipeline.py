@@ -14,6 +14,27 @@ def test_phase3_to_phase7_pipeline() -> None:
     assert "base_url" not in safe_config.get("llm", {})
     assert "model" not in safe_config.get("llm", {})
 
+    # Updating base risk limits must preserve the independent gray-trading controls.
+    risk_update = client.post("/api/risk/config", json={
+        "max_single_order_amount": 88888,
+        "max_position_ratio": 0.25,
+        "max_daily_loss": 10000,
+        "max_daily_trade_count": 10,
+        "min_recommendation_level": "B",
+    })
+    assert risk_update.status_code == 200
+    gray_update = client.post("/api/risk/live-gray/config", json={
+        "live_gray_mode_enabled": True,
+        "live_auto_submit": False,
+        "live_gray_max_notional": 20000,
+        "live_gray_whitelist": ["000001"],
+        "live_gray_blocklist": [],
+    })
+    assert gray_update.status_code == 200
+    saved_risk = client.get("/api/risk/config").json()["config"]
+    assert saved_risk["max_single_order_amount"] == 88888
+    assert saved_risk["live_gray_whitelist"] == ["000001"]
+
     # Data sync bootstrap
     assert client.post("/api/data/sync/master", json={"force_full": False}).status_code == 200
     assert client.post("/api/data/sync/realtime", json={"symbols": ["000001", "600000"]}).status_code == 200
