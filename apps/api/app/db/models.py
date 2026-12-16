@@ -38,6 +38,7 @@ class DailyBar(Base):
     close: Mapped[float] = mapped_column(Float)
     volume: Mapped[float] = mapped_column(Float, default=0)
     amount: Mapped[float] = mapped_column(Float, default=0)
+    source_provider: Mapped[str] = mapped_column(String(32), default="unknown", server_default="unknown", nullable=False)
 
 
 class MinuteBar(Base):
@@ -53,6 +54,7 @@ class MinuteBar(Base):
     close: Mapped[float] = mapped_column(Float)
     volume: Mapped[float] = mapped_column(Float, default=0)
     amount: Mapped[float] = mapped_column(Float, default=0)
+    source_provider: Mapped[str] = mapped_column(String(32), default="unknown", server_default="unknown", nullable=False)
 
 
 class RealtimeQuote(Base):
@@ -66,6 +68,7 @@ class RealtimeQuote(Base):
     change_pct: Mapped[float] = mapped_column(Float, default=0)
     volume: Mapped[float] = mapped_column(Float, default=0)
     amount: Mapped[float] = mapped_column(Float, default=0)
+    source_provider: Mapped[str] = mapped_column(String(32), default="unknown", server_default="unknown", nullable=False)
 
 
 class SyncJob(Base):
