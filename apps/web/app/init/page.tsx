@@ -7,6 +7,11 @@ export default async function InitPage() {
   const initRes = await fetchApiResult("/api/init/status", { steps: [] as string[], done: [] as string[], finished: false });
   const status = initRes.data;
   const pageState = resolvePageState([initRes], status.steps.length > 0);
+  const stepLabels: Record<string, string> = {
+    env_check: "环境检查", data_source: "行情数据源", seed_data: "基础数据准备",
+    strategy_defaults: "策略默认配置", risk_defaults: "风控默认配置",
+    llm_config: "AI 模型配置", broker_check: "交易通道检查"
+  };
 
   return (
     <main className="container">
@@ -25,7 +30,7 @@ export default async function InitPage() {
           <tbody>
             {status.steps.map((step) => (
               <tr key={step}>
-                <td>{step}</td>
+                <td>{stepLabels[step] ?? "初始化步骤"}</td>
                 <td>{status.done.includes(step) ? "是" : "否"}</td>
               </tr>
             ))}
