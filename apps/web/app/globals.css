@@ -1101,3 +1101,142 @@ h1 { color: #1a3042; font-size: 28px; font-weight: 680; letter-spacing: -.7px; }
   .recommendationConfig { grid-template-columns: minmax(0,1fr); }
   .recommendationTableHeading { align-items: flex-start; }
 }
+
+
+/* Structured operational panels */
+.dashboardWorkspace {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 18px;
+}
+.dashboardPanel { min-width: 0; }
+.dashboardPanelHeading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.dashboardPanelHeading h2 { margin: 0; color: #263d4e; font-size: 16px; }
+.dashboardPanelHeading p { margin: 5px 0 0; color: #89959e; font-size: 11px; }
+.dashboardFacts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.dashboardFacts > div {
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid #edf0f2;
+  border-radius: 8px;
+  background: #fafcfc;
+}
+.dashboardFacts span, .dashboardFacts strong { display: block; }
+.dashboardFacts span { color: #84919b; font-size: 10px; }
+.dashboardFacts strong {
+  margin-top: 6px;
+  color: #344d5e;
+  font-size: 12px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.dashboardFactWide { grid-column: 1 / -1; }
+.dashboardServiceList, .dashboardChecklist {
+  display: grid;
+  gap: 0;
+  margin-bottom: 14px;
+}
+.dashboardServiceList > div, .dashboardChecklist > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 2px;
+  border-bottom: 1px solid #eff2f4;
+  font-size: 11px;
+}
+.dashboardServiceList span, .dashboardChecklist span { color: #6d7e8a; }
+.dashboardServiceList strong, .dashboardChecklist strong { font-weight: 650; }
+.isPassed { color: #187653; }
+.isPending { color: #a36b2d; }
+.readinessScore {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 4px 0 12px;
+}
+.readinessScore > strong { color: #1d5962; font-size: 32px; font-weight: 700; }
+.readinessScore small { color: #8b989f; font-size: 12px; }
+.readinessScore > span { color: #87949d; font-size: 11px; }
+.dashboardNote { margin: 12px 0 0; color: #89959e; font-size: 10px; }
+.dashboardTips .portalList { margin-bottom: 0; color: #71808d; font-size: 12px; line-height: 2; }
+.operationNotice {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid #dcebe7;
+  border-radius: 8px;
+  color: #32695e;
+  background: #f0f8f5;
+  font-size: 11px;
+  line-height: 1.7;
+}
+.operationNoticeWarning {
+  border-color: #f0e3ca;
+  color: #8a6229;
+  background: #fcf7ed;
+}
+.brokerStatusCard { min-width: 0; }
+.subsectionTitle { margin: 18px 0 8px; color: #4a5f6d; font-size: 12px; }
+.brokerCapabilityGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.brokerCapabilityGrid > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid #edf0f2;
+  border-radius: 7px;
+  background: #fafcfc;
+  font-size: 10px;
+}
+.brokerCapabilityGrid span { color: #71818c; }
+.brokerCapabilityGrid strong { white-space: nowrap; }
+.replaySummaryCard { min-width: 0; }
+.panelDescription { margin: 5px 0 14px; color: #87949e; font-size: 11px; }
+.replaySummaryGroup { padding: 12px 0; border-top: 1px solid #eff2f4; }
+.replaySummaryGroup h3 { margin: 0 0 9px; color: #5a6d79; font-size: 11px; }
+.replaySummaryChips { display: flex; flex-wrap: wrap; gap: 7px; }
+.replaySummaryChips > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 9px;
+  border: 1px solid #e8edef;
+  border-radius: 7px;
+  color: #6c7d88;
+  background: #fbfcfc;
+  font-size: 10px;
+}
+.replaySummaryChips strong { color: #2c5262; font-size: 11px; }
+.settingsConfigValue { display: grid; gap: 6px; min-width: 180px; }
+.settingsConfigValue > div { display: flex; justify-content: space-between; gap: 12px; font-size: 10px; }
+.settingsConfigValue span { color: #89959e; }
+.settingsConfigValue strong { color: #4b6271; font-weight: 600; text-align: right; }
+.backtestGranularity { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.granularityMetric { padding: 12px; border: 1px solid #edf0f2; border-radius: 8px; background: #fafcfc; }
+.granularityMetric span, .granularityMetric strong { display: block; }
+.granularityMetric span { color: #84919b; font-size: 10px; }
+.granularityMetric strong { margin-top: 7px; color: #304b5d; font-size: 16px; font-variant-numeric: tabular-nums; }
+.granularityNote { grid-column: 1 / -1; margin: 2px 0 0; color: #929da5; font-size: 10px; line-height: 1.6; }
+@media (max-width: 760px) {
+  .dashboardWorkspace { grid-template-columns: minmax(0,1fr); }
+  .dashboardFacts { gap: 8px; }
+}
+@media (max-width: 480px) {
+  .brokerCapabilityGrid, .backtestGranularity { grid-template-columns: minmax(0,1fr); }
+  .dashboardFacts { grid-template-columns: minmax(0,1fr); }
+  .dashboardFactWide, .granularityNote { grid-column: auto; }
+}
