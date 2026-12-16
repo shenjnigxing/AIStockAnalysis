@@ -23,6 +23,7 @@ export type ActionField = {
   kind: FieldKind;
   defaultValue?: string | number | boolean;
   options?: FieldOption[];
+  numeric?: boolean;
   placeholder?: string;
   required?: boolean;
   payloadKey?: string;
@@ -45,7 +46,7 @@ function setByPath(target: Record<string, unknown>, keyPath: string, value: unkn
 
 function normalizeValue(field: ActionField, rawValue: string | boolean): unknown {
   if (field.kind === "boolean") return Boolean(rawValue);
-  if (field.kind === "number") {
+  if (field.kind === "number" || field.numeric) {
     if (rawValue === "") return 0;
     const parsed = Number(rawValue);
     return Number.isFinite(parsed) ? parsed : 0;
@@ -74,6 +75,7 @@ export function ApiActionFieldsForm({
   fields,
   method = "POST",
   buttonText = "执行",
+  distinctFields,
   refreshAfterSuccess = true
 }: {
   title: string;
@@ -83,6 +85,7 @@ export function ApiActionFieldsForm({
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   buttonText?: string;
   refreshAfterSuccess?: boolean;
+  distinctFields?: [string, string];
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -114,6 +117,11 @@ export function ApiActionFieldsForm({
         setInputError(`字段「${field.label}」为必填项。`);
         return;
       }
+    }
+
+    if (distinctFields && values[distinctFields[0]] === values[distinctFields[1]]) {
+      setInputError("请选择两个不同的回测任务。");
+      return;
     }
 
     const payload: Record<string, unknown> = {};
@@ -195,7 +203,7 @@ export function ApiActionFieldsForm({
           })}
         </div>
       ) : null}
-      {inputError ? <p className="inputError">{inputError}</p> : null}
+      {inputError ? <p className="inputError" role="alert">{inputError}</p> : null}
       <button type="button" className="actionButton" onClick={submit} disabled={isPending}>
         {isPending ? "执行中..." : buttonText}
       </button>

@@ -70,12 +70,13 @@ function isMenuActive(pathname: string, href: string): boolean {
 
 export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) {
   const pathname = usePathname();
+  const isBacktests = pathname === "/backtests";
   const currentMenu = allMenuItems.find((item) => isMenuActive(pathname, item.href));
   const currentLabel = currentMenu?.label ?? "页面";
   const currentDescription = currentMenu?.description ?? "股票投研交易助手";
 
   return (
-    <div className="appShell">
+    <div className={isBacktests ? "appShell backtestShell" : "appShell"}>
       <div className="campusTopBar">
         <div className="campusTopInner">
           <span>股票量化研究中心</span>
@@ -121,7 +122,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
         </nav>
       </header>
       <section className="appMain">
-        <header className="toolBar">
+        {!isBacktests && <header className="toolBar">
           <div className="toolInfo">
             <div className="toolPath">当前位置：{pathname}</div>
             <div className="toolTitle">{currentLabel}</div>
@@ -140,7 +141,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
               )
             )}
           </div>
-        </header>
+        </header>}
         <div className="appContent">{children}</div>
       </section>
     </div>
