@@ -19,7 +19,8 @@ export default async function SettingsPage() {
   const runtime = runtimeRes.data as Record<string, unknown>;
   const services = (runtime.services ?? {}) as Record<string, unknown>;
   const resilience = (runtime.resilience ?? {}) as Record<string, unknown>;
-  const configLabels: Record<string, string> = {
+  const configKeyLabels: Record<string, string> = { recommendation: "推荐配置", notification: "通知配置", risk: "风控配置", init_steps_done: "初始化进度", init_finished: "初始化记录" };
+  const configLabels: Record<string, string> = { value: "配置内容",
     llm_enabled: "启用大模型", market_state: "市场状态", email: "邮件通知",
     in_app: "站内通知", finished_at: "完成时间", max_single_order_amount: "单笔金额上限"
   };
@@ -141,11 +142,11 @@ export default async function SettingsPage() {
             <tbody>
               {items.map((item) => (
                 <tr key={String(item.config_key)}>
-                  <td>{String(item.config_key)}</td>
+                  <td>{configKeyLabels[String(item.config_key)] ?? "其他配置"}</td>
                   <td>
                     <div className="settingsConfigValue">
                       {Object.entries(parseConfig(item.config_value)).map(([key, value]) => (
-                        <div key={key}><span>{configLabels[key] ?? key}</span><strong>{valueLabel(key, value)}</strong></div>
+                        <div key={key}><span>{configLabels[key] ?? "其他参数"}</span><strong>{valueLabel(key, value)}</strong></div>
                       ))}
                     </div>
                   </td>
