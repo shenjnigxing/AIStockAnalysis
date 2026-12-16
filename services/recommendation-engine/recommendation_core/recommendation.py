@@ -8,7 +8,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.db.models import DailyBar, RecommendationResult, RecommendationRun, ScreenerCandidate, StrategyDefinition, StrategyRun, StrategySignal, RealtimeQuote
+from app.db.models import DailyBar, RecommendationResult, RecommendationRun, ScreenerCandidate, ScreenerRun, StrategyDefinition, StrategyRun, StrategySignal, RealtimeQuote
 from app.services.audit import write_audit
 from app.services.llm_explainer import get_llm_explainer
 from app.services.replay_link import append_replay_record
@@ -149,8 +149,9 @@ class RecommendationService:
         # Mixing candidates from several historical screener runs can introduce
         # the same symbol more than once and violate uq_rec_run_symbol.
         latest_screener_run_id = self.db.scalar(
-            select(ScreenerCandidate.screener_run_id)
-            .order_by(desc(ScreenerCandidate.screener_run_id))
+            select(ScreenerRun.id)
+            .where(ScreenerRun.source_provider == settings.market_data_provider)
+            .order_by(desc(ScreenerRun.created_at))
             .limit(1)
         )
         candidates = []
