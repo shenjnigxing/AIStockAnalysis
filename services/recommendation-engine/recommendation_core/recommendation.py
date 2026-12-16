@@ -167,7 +167,6 @@ class RecommendationService:
             normalized_symbol = (candidate.symbol or "").strip()
             if not normalized_symbol:
                 continue
-            candidate.symbol = normalized_symbol
             current = unique_candidates.get(normalized_symbol)
             if current is None:
                 unique_candidates[normalized_symbol] = candidate
@@ -183,7 +182,8 @@ class RecommendationService:
                     sorted(set(_loads_json_list(current.risk_hints) + _loads_json_list(candidate.risk_hints))),
                     ensure_ascii=True,
                 )
-        candidates = list(unique_candidates.values())
+        candidate_items = list(unique_candidates.items())
+        candidates = [candidate for _, candidate in candidate_items]
         if not candidates:
             write_audit(
                 self.db,
@@ -197,7 +197,7 @@ class RecommendationService:
             self.db.refresh(run)
             return run, RecommendationService.RunMeta(llm_provider=llm_name, llm_degraded_count=llm_degraded_count)
 
-        symbols = list({c.symbol for c in candidates})
+        symbols = [symbol for symbol, _ in candidate_items]
         latest_quotes = self._latest_quote_by_symbol(symbols)
         bars_by_symbol = self._bars_by_symbol(symbols)
         enabled_keys = self._enabled_strategy_keys()
@@ -244,8 +244,8 @@ class RecommendationService:
                 grouped_signals[symbol].append(row)
 
         rows: list[RecommendationResult] = []
-        for c in candidates:
-            signals = grouped_signals.get(c.symbol, [])
+        for normalized_symbol, c in candidate_items:
+            signals = grouped_signals.get(normalized_symbol, [])
             hit_signals = [s for s in signals if s.hit]
             candidate_risks = _loads_json_list(c.risk_hints)
             signal_risks = []
@@ -270,7 +270,7 @@ class RecommendationService:
             llm_counter_args: list[str] = []
             if llm is not None:
                 llm_result = llm.explain(
-                    symbol=c.symbol,
+                    symbol=normalized_symbol,
                     market_state=market_state,
                     quant_score=quant_score,
                     risk_score=risk_score,
@@ -298,7 +298,7 @@ class RecommendationService:
 
             row = RecommendationResult(
                 recommendation_run_id=run.id,
-                symbol=c.symbol,
+                symbol=normalized_symbol,
                 final_rank=0,
                 recommendation_level=level,
                 total_score=total,
