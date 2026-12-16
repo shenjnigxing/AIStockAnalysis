@@ -49,14 +49,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       ok: response.ok,
       status: response.status,
-      error: response.ok ? null : typeof data === "string" ? data : "request_failed",
-      data
+      error: response.ok ? null : `http_${response.status}`,
+      data: response.ok ? data : null
     });
   } catch (error) {
     return NextResponse.json({
       ok: false,
       status: 502,
-      error: error instanceof Error ? error.message : "upstream_unreachable",
+      error: "upstream_unreachable",
       data: null
     });
   }
