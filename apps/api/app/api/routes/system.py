@@ -24,10 +24,6 @@ def get_system_status() -> dict:
 def get_config_check() -> dict:
     return {
         "environment": settings.app_env,
-        "dependencies": {
-            "database_configured": bool(settings.database_url),
-            "cache_configured": bool(settings.redis_host),
-        },
         "llm": {
             "provider": settings.llm_provider,
             "api_key_configured": bool(settings.llm_openai_api_key),
