@@ -5,6 +5,11 @@ import { fetchApiResult } from "../../lib/api";
 export default async function BacktestsPage() {
   const jobsRes = await fetchApiResult("/api/backtest/jobs", { items: [] as Array<Record<string, unknown>> });
   const jobs = jobsRes.data.items;
+  const rangeEnd = new Date();
+  const rangeStart = new Date(rangeEnd);
+  rangeStart.setDate(rangeStart.getDate() - 120);
+  const defaultEndDate = rangeEnd.toISOString().slice(0, 10);
+  const defaultStartDate = rangeStart.toISOString().slice(0, 10);
   const latestJob = jobs[0];
   const reportRes = latestJob
     ? await fetchApiResult(`/api/backtest/report/${String(latestJob.job_id)}`, null)
@@ -85,7 +90,10 @@ export default async function BacktestsPage() {
             title="运行回测"
             path="/api/backtest/run"
             fields={[
-              { name: "name", label: "任务名称", kind: "text", defaultValue: "日内回测任务", required: true },
+              { name: "name", label: "任务名称", kind: "text", defaultValue: "历史区间回测", required: true },
+              { name: "symbol", label: "证券代码", kind: "text", defaultValue: "000001", required: true },
+              { name: "start_date", label: "开始日期", kind: "text", defaultValue: defaultStartDate, required: true },
+              { name: "end_date", label: "结束日期", kind: "text", defaultValue: defaultEndDate, required: true },
               { name: "initial_cash", label: "初始资金", kind: "number", defaultValue: 1000000, required: true }
             ]}
             buttonText="执行回测"
