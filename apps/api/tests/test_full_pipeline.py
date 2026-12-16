@@ -37,7 +37,7 @@ def test_phase3_to_phase7_pipeline() -> None:
     assert rec_response.status_code == 200
     rec_run = rec_response.json()
     assert "recommendation_run_id" in rec_run
-    rec_top = client.get("/api/recommendation/top?limit=10").json()["items"]
+    rec_top = client.get("/api/recommendation/top?limit=200").json()["items"]
     assert len(rec_top) >= 1
     rec_symbols = [row["symbol"] for row in rec_top]
     assert len(rec_symbols) == len(set(rec_symbols))
