@@ -27,7 +27,7 @@ export default async function ReplayPage({ searchParams }: ReplayPageProps) {
     fetchApiResult("/api/replay/days", { items: [] as string[] }),
     fetchApiResult("/api/strategy/list", { items: [] as Array<Record<string, unknown>> })
   ]);
-  const strategyNames = new Map(strategiesRes.data.items.map((item) => [String(item.strategy_key), String(item.strategy_name)]));
+  const strategyNames = new Map<string, string>(strategiesRes.data.items.map((item) => [String(item.strategy_key), String(item.strategy_name)] as const));
   const days = daysRes.data.items;
   const selectedDay = searchParams?.day || days[0];
   const replayQuery = buildReplayQuery({
@@ -44,7 +44,7 @@ export default async function ReplayPage({ searchParams }: ReplayPageProps) {
     ? await fetchApiResult(`/api/replay/summary/${selectedDay}`, { by_source: {}, by_level: {}, by_outcome: {} })
     : { data: { by_source: {}, by_level: {}, by_outcome: {} }, ok: true, error: null };
   const records = recordsRes.data.items;
-  const pageState = resolvePageState([daysRes, recordsRes, summaryRes], days.length > 0 || records.length > 0);
+  const pageState = resolvePageState([daysRes, strategiesRes, recordsRes, summaryRes], days.length > 0 || records.length > 0);
   const summary = summaryRes.data;
   const sourceLabels: Record<string, string> = { recommendation: "策略推荐", paper_order: "模拟委托", live_order: "实盘委托", risk_event: "风险事件", unknown: "其他" };
   const levelLabels: Record<string, string> = { A: "A级", B: "B级", C: "C级", D: "D级" };
