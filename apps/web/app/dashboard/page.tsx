@@ -62,7 +62,8 @@ export default async function DashboardPage() {
           <div className="dashboardFacts">
             <div><span>应用服务</span><strong>{String(system.app_name ?? "投研系统")}</strong></div>
             <div><span>运行环境</span><strong>{String(system.environment ?? "未知") === "dev" ? "本地开发" : String(system.environment ?? "未知")}</strong></div>
-            <div><span>行情通道</span><strong>{String(system.broker_provider ?? "未配置") === "mock" ? "模拟通道" : String(system.broker_provider ?? "未配置")}</strong></div>
+            <div><span>行情数据源</span><strong>{String(system.market_data_provider ?? "未配置") === "mock" ? "模拟行情（演示）" : String(system.market_data_provider ?? "未配置")}</strong></div>
+            <div><span>券商接入</span><strong>{String(system.broker_provider ?? "未配置") === "mock" ? "模拟券商" : String(system.broker_provider ?? "未配置")}</strong></div>
             <div><span>分析模型</span><strong>{String(system.llm_provider ?? "未配置") === "mock" ? "本地模拟" : String(system.llm_provider ?? "未配置")}</strong></div>
           </div>
         </section>
