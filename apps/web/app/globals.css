@@ -1240,3 +1240,5 @@ h1 { color: #1a3042; font-size: 28px; font-weight: 680; letter-spacing: -.7px; }
   .dashboardFacts { grid-template-columns: minmax(0,1fr); }
   .dashboardFactWide, .granularityNote { grid-column: auto; }
 }
+
+.dataCenterUpdated { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
