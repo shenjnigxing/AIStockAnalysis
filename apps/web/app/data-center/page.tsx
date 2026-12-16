@@ -65,16 +65,18 @@ function issueTypeLabel(value: string): string {
 }
 
 export default async function DataCenterPage() {
-  const [jobsRes, issuesRes] = await Promise.all([
+  const [jobsRes, issuesRes, systemRes] = await Promise.all([
     fetchApiResult<{ items: DataJob[] }>("/api/data/jobs", { items: [] }),
-    fetchApiResult<{ items: QualityIssue[] }>("/api/data/quality/issues", { items: [] })
+    fetchApiResult<{ items: QualityIssue[] }>("/api/data/quality/issues", { items: [] }),
+    fetchApiResult<{ market_data_provider?: string }>("/api/system/status", {})
   ]);
   const jobs = jobsRes.data.items ?? [];
   const issues = issuesRes.data.items ?? [];
-  const pageState = resolvePageState([jobsRes, issuesRes], jobs.length > 0 || issues.length > 0);
+  const pageState = resolvePageState([jobsRes, issuesRes, systemRes], jobs.length > 0 || issues.length > 0);
   const completed = jobs.filter((job) => job.status === "completed").length;
   const failed = jobs.filter((job) => job.status === "failed").length;
   const latest = jobs[0];
+  const marketProvider = systemRes.data.market_data_provider ?? "unknown";
   const rangeEnd = new Date();
   const rangeStart = new Date(rangeEnd);
   rangeStart.setDate(rangeStart.getDate() - 120);
@@ -89,7 +91,7 @@ export default async function DataCenterPage() {
           <h1>数据中心</h1>
           <p>统一管理行情同步、证券主数据与数据质量。</p>
         </div>
-        <div className="dataCenterUpdated">每 20 秒自动刷新</div>
+        <div className="dataCenterUpdated"><span className={marketProvider === "mock" ? "dataStatus status-failed" : "dataStatus status-completed"}>{marketProvider === "mock" ? "模拟行情 · 演示模式" : marketProvider === "akshare" ? "AkShare 行情源" : `行情源：${marketProvider}`}</span><span>每 20 秒自动刷新</span></div>
       </div>
       <AutoRefresh intervalSeconds={20} />
       <PageStateBanner state={pageState} detail={pageState === "ready" ? "数据服务连接正常" : "部分数据暂不可用，请检查数据服务状态"} />
