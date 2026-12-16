@@ -24,6 +24,11 @@ export default async function BacktestsPage() {
     report && typeof report === "object" && "metrics" in report
       ? (report as { metrics: Record<string, unknown> }).metrics
       : {};
+  const dailyReturns = detail?.granularity?.daily_returns ?? [];
+  const rollingDrawdowns = detail?.granularity?.rolling_drawdown ?? [];
+  const tradeDistribution = detail?.granularity?.trade_distribution ?? {};
+  const latestDailyReturn = dailyReturns.length ? dailyReturns[dailyReturns.length - 1].return : null;
+  const maxRollingDrawdown = rollingDrawdowns.reduce((max, item) => Math.max(max, item.drawdown), 0);
   const jobOptions = jobs.map((job) => ({
     value: String(job.job_id),
     label: `#${String(job.job_id)} · ${String(job.name)}`
@@ -170,11 +175,11 @@ export default async function BacktestsPage() {
             <p>无法读取任务 #{String(latestJob.job_id)} 的细粒度报告。</p>
           ) : (
             <div className="backtestGranularity">
-              <div className="granularityMetric"><span>日收益样本</span><strong>{detail.granularity?.daily_returns?.length ?? 0}</strong></div>
-              <div className="granularityMetric"><span>最新单日收益</span><strong>{typeof detail.granularity?.daily_returns?.at(-1)?.return === "number" ? (detail.granularity.daily_returns.at(-1)!.return * 100).toFixed(2) + "%" : "—"}</strong></div>
-              <div className="granularityMetric"><span>区间最大回撤</span><strong>{typeof detail.granularity?.rolling_drawdown?.reduce((max, item) => Math.max(max, item.drawdown), 0) === "number" ? (detail.granularity.rolling_drawdown.reduce((max, item) => Math.max(max, item.drawdown), 0) * 100).toFixed(2) + "%" : "—"}</strong></div>
-              <div className="granularityMetric"><span>买入 / 卖出笔数</span><strong>{detail.granularity?.trade_distribution?.buy_count ?? 0} / {detail.granularity?.trade_distribution?.sell_count ?? 0}</strong></div>
-              <div className="granularityMetric"><span>平均成交金额</span><strong>{new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 0 }).format(detail.granularity?.trade_distribution?.avg_trade_notional ?? 0)}</strong></div>
+              <div className="granularityMetric"><span>日收益样本</span><strong>{dailyReturns.length}</strong></div>
+              <div className="granularityMetric"><span>最新单日收益</span><strong>{typeof latestDailyReturn === "number" ? (latestDailyReturn * 100).toFixed(2) + "%" : "—"}</strong></div>
+              <div className="granularityMetric"><span>区间最大回撤</span><strong>{(maxRollingDrawdown * 100).toFixed(2) + "%"}</strong></div>
+              <div className="granularityMetric"><span>买入 / 卖出笔数</span><strong>{tradeDistribution.buy_count ?? 0} / {tradeDistribution.sell_count ?? 0}</strong></div>
+              <div className="granularityMetric"><span>平均成交金额</span><strong>{new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 0 }).format(tradeDistribution.avg_trade_notional ?? 0)}</strong></div>
               <p className="granularityNote">细粒度指标基于本次回测产生的成交与净值序列。</p>
             </div>
           )}
