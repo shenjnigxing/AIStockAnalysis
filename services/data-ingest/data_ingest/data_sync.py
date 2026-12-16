@@ -1,4 +1,5 @@
 import json
+import logging
 from datetime import date, datetime, timedelta
 from typing import Any, Callable
 
@@ -16,6 +17,8 @@ from app.db.models import (
 )
 from app.services.audit import write_audit
 from app.services.adapters.market_data import AkshareMarketDataAdapter
+
+logger = logging.getLogger(__name__)
 
 
 def _upsert_stock_master(db: Session, rows: list[dict[str, Any]]) -> int:
@@ -152,6 +155,7 @@ class DataSyncService:
             self.db.refresh(job)
             return job
         except Exception as exc:
+            logger.exception("Data sync job failed: job_id=%s job_type=%s", job_id, job_type)
             self.db.rollback()
             job = self.db.get(SyncJob, job_id)
             assert job is not None
