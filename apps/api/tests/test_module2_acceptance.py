@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.services.strategy_engine import StrategyRegistry
 
 
 client = TestClient(app)
@@ -109,3 +110,8 @@ def test_module2_recommendation_pipeline_and_history() -> None:
     history = client.get("/api/recommendation/history")
     assert history.status_code == 200
     assert history.json()["items"][0]["market_state"] in {"bullish", "neutral", "weak", "panic"}
+
+
+def test_empty_strategy_selection_means_no_strategies() -> None:
+    registry = StrategyRegistry()
+    assert registry.evaluate(symbol="000001", strategy_keys=[], context={}) == []

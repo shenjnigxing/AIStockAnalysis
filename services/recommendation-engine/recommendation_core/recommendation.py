@@ -72,7 +72,9 @@ class RecommendationService:
         if not rows:
             return [s.strategy_key for s in self.registry.list_strategies()]
         keys = [row.strategy_key for row in rows if row.enabled]
-        return keys if keys else [s.strategy_key for s in self.registry.list_strategies()]
+        # An explicitly configured all-disabled state must remain disabled.
+        # Fall back to defaults only before strategy definitions have been initialized.
+        return keys
 
     def _latest_quote_by_symbol(self, symbols: list[str]) -> dict[str, RealtimeQuote]:
         if not symbols:

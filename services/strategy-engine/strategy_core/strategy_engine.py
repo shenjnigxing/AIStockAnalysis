@@ -435,5 +435,9 @@ class StrategyRegistry:
         return self._strategies.get(strategy_key)
 
     def evaluate(self, symbol: str, strategy_keys: list[str] | None, context: dict) -> list[StrategySignalResult]:
-        targets = [self._strategies[k] for k in strategy_keys if k in self._strategies] if strategy_keys else self.list_strategies()
+        targets = (
+            self.list_strategies()
+            if strategy_keys is None
+            else [self._strategies[k] for k in strategy_keys if k in self._strategies]
+        )
         return [strategy.evaluate(symbol=symbol, context=context) for strategy in targets]

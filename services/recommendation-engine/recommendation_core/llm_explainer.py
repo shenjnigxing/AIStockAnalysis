@@ -47,16 +47,14 @@ class MockLLMExplainer(LLMExplainerBase):
         hit_strategies: list[str],
         risk_tags: list[str],
     ) -> LLMExplainResult:
-        resonance = min(6, len(hit_strategies))
-        base = (quant_score - risk_score) / 100.0
-        market_penalty = -0.8 if market_state == "panic" else -0.35 if market_state == "weak" else 0.0
-        adjustment = round(max(-4.0, min(4.0, base * 2.0 + resonance * 0.25 + market_penalty)), 2)
-
+        # Mock is a deterministic test double, not an independent model opinion.
+        # It must never change a quantitative recommendation score.
+        adjustment = 0.0
         risk_desc = "、".join(risk_tags[:3]) if risk_tags else "暂无显著风险标签"
         strategies_desc = "、".join(hit_strategies[:4]) if hit_strategies else "无明确命中战法"
         explanation = (
-            f"LLM({self.provider_name})评估 {symbol}：市场状态={market_state}，"
-            f"命中战法={strategies_desc}，风险={risk_desc}，给出修正 {adjustment:+.2f}。"
+            f"MOCK（非真实模型推理）占位说明 {symbol}：市场状态={market_state}，"
+            f"命中战法={strategies_desc}，风险={risk_desc}；未进行独立 AI 判断，评分修正为 0。"
         )
         counters = []
         if market_state in {"weak", "panic"}:
