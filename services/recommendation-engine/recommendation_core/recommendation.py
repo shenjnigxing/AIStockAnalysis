@@ -190,6 +190,7 @@ class RecommendationService:
         candidate_items = list(unique_candidates.items())
         candidates = [candidate for _, candidate in candidate_items]
         if not candidates:
+            run.status = "empty"
             write_audit(
                 self.db,
                 action="recommendation.run",
@@ -204,6 +205,19 @@ class RecommendationService:
 
         symbols = [symbol for symbol, _ in candidate_items]
         latest_quotes = self._latest_quote_by_symbol(symbols)
+        candidate_items = [(symbol, candidate) for symbol, candidate in candidate_items if symbol in latest_quotes]
+        if not candidate_items:
+            run.status = "empty"
+            write_audit(
+                self.db,
+                action="recommendation.run",
+                detail=f"run_id={run.id}; market_state={market_state}; no_current_provider_quotes=true",
+            )
+            self.db.commit()
+            self.db.refresh(run)
+            return run, RecommendationService.RunMeta(llm_provider=llm_name, llm_degraded_count=llm_degraded_count)
+        symbols = [symbol for symbol, _ in candidate_items]
+        candidates = [candidate for _, candidate in candidate_items]
         bars_by_symbol = self._bars_by_symbol(symbols)
         enabled_keys = self._enabled_strategy_keys()
 
