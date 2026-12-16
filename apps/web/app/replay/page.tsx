@@ -23,7 +23,11 @@ function buildReplayQuery(params: Record<string, string>) {
 
 export default async function ReplayPage({ searchParams }: ReplayPageProps) {
   const apiBase = process.env.API_BASE_URL || "http://localhost:8000";
-  const daysRes = await fetchApiResult("/api/replay/days", { items: [] as string[] });
+  const [daysRes, strategiesRes] = await Promise.all([
+    fetchApiResult("/api/replay/days", { items: [] as string[] }),
+    fetchApiResult("/api/strategy/list", { items: [] as Array<Record<string, unknown>> })
+  ]);
+  const strategyNames = new Map(strategiesRes.data.items.map((item) => [String(item.strategy_key), String(item.strategy_name)]));
   const days = daysRes.data.items;
   const selectedDay = searchParams?.day || days[0];
   const replayQuery = buildReplayQuery({
@@ -74,9 +78,7 @@ export default async function ReplayPage({ searchParams }: ReplayPageProps) {
           </p>
           {selectedDay ? (
             <p>
-              当前：{selectedDay}，来源=
-              {searchParams?.source_type || "全部"}，等级={searchParams?.recommendation_level || "全部"}，结果=
-              {searchParams?.outcome || "全部"}，股票={searchParams?.symbol || "全部"}，战法={searchParams?.strategy_key || "全部"}
+              当前：{selectedDay}，来源={sourceLabels[searchParams?.source_type || ""] ?? "全部"}，等级={levelLabels[searchParams?.recommendation_level || ""] ?? "全部"}，结果={outcomeLabels[searchParams?.outcome || ""] ?? "全部"}，股票={searchParams?.symbol || "全部"}，战法={searchParams?.strategy_key ? strategyNames.get(searchParams.strategy_key) ?? "指定战法" : "全部"}
             </p>
           ) : null}
           {selectedDay ? (
@@ -153,7 +155,7 @@ export default async function ReplayPage({ searchParams }: ReplayPageProps) {
                 <tr key={`${String(item.symbol)}-${index}`}>
                   <td>{String(item.symbol ?? "-")}</td>
                   <td>{sourceLabels[String(item.source_type ?? "")] ?? "其他"}</td>
-                  <td>{String(item.strategy_key ?? "-")}</td>
+                  <td>{strategyNames.get(String(item.strategy_key ?? "")) ?? "策略信号"}</td>
                   <td>{levelLabels[String(item.recommendation_level ?? "")] ?? String(item.recommendation_level ?? "-")}</td>
                   <td>{outcomeLabels[String(item.outcome ?? "")] ?? "其他"}</td>
                 </tr>
