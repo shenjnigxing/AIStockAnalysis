@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 type OpsResponse = {
@@ -28,6 +28,7 @@ export type ActionField = {
   required?: boolean;
   payloadKey?: string;
   includeInPayload?: boolean;
+  hidden?: boolean;
 };
 
 function setByPath(target: Record<string, unknown>, keyPath: string, value: unknown): void {
@@ -88,7 +89,7 @@ export function ApiActionFieldsForm({
   distinctFields?: [string, string];
 }) {
   const router = useRouter();
-  const [isPending, startTransition] = useTransition();
+  const [isPending, setIsPending] = useState(false);
   const [result, setResult] = useState<OpsResponse | null>(null);
   const [inputError, setInputError] = useState<string | null>(null);
   const [values, setValues] = useState<Record<string, string | boolean>>(() => {
@@ -104,7 +105,6 @@ export function ApiActionFieldsForm({
   });
 
   const requestPath = useMemo(() => interpolatePath(pathTemplate || path, values), [path, pathTemplate, values]);
-  const prettyResult = useMemo(() => (result ? JSON.stringify(result, null, 2) : ""), [result]);
 
   const submit = async () => {
     setInputError(null);
@@ -132,29 +132,34 @@ export function ApiActionFieldsForm({
       setByPath(payload, field.payloadKey || field.name, normalized);
     }
 
-    const response = await fetch("/api/ops", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path: requestPath, method, payload })
-    });
-    const body = (await response.json()) as OpsResponse;
-    setResult(body);
-    if (body.ok && refreshAfterSuccess) {
-      startTransition(() => {
-        router.refresh();
+    setIsPending(true);
+    try {
+      const response = await fetch("/api/ops", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: requestPath, method, payload })
       });
+      const body = (await response.json()) as OpsResponse;
+      setResult({ ...body, ok: response.ok && body.ok });
+      if (response.ok && body.ok && refreshAfterSuccess) router.refresh();
+    } catch {
+      setResult({
+        ok: false,
+        status: 0,
+        error: "network_error",
+        data: null
+      });
+    } finally {
+      setIsPending(false);
     }
   };
 
   return (
     <div className="actionPanel">
       <h3>{title}</h3>
-      <p>
-        接口：<code>{method} {requestPath}</code>
-      </p>
       {fields.length > 0 ? (
         <div className="fieldGrid">
-          {fields.map((field) => {
+          {fields.filter((field) => !field.hidden).map((field) => {
             const value = values[field.name];
             return (
               <label key={field.name} className="formRow">
@@ -208,10 +213,9 @@ export function ApiActionFieldsForm({
         {isPending ? "执行中..." : buttonText}
       </button>
       {result ? (
-        <details>
-          <summary>返回结果</summary>
-          <pre>{prettyResult}</pre>
-        </details>
+        <p className={result.ok ? "actionFeedback actionFeedbackSuccess" : "actionFeedback actionFeedbackError"} role="status">
+          {result.ok ? "操作已完成，数据列表将在刷新后更新。" : "操作未完成。请检查数据源连接或稍后重试；技术诊断信息已保留在服务端日志。"}
+        </p>
       ) : null}
     </div>
   );
