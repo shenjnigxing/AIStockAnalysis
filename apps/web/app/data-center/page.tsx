@@ -56,6 +56,7 @@ function resultSummary(result?: Record<string, unknown>): string {
 function issueTypeLabel(value: string): string {
   const labels: Record<string, string> = {
     daily_sync_failed: "日线行情同步失败",
+    daily_sync_empty: "日线行情无返回数据",
     missing_data: "行情数据缺失",
     duplicate_data: "重复数据",
     invalid_price: "价格异常",
