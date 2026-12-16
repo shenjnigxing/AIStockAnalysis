@@ -6,6 +6,7 @@ from typing import Any, Callable
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.db.models import (
     DailyBar,
     DataQualityIssue,
@@ -53,6 +54,7 @@ def _upsert_daily_bars(db: Session, rows: list[dict[str, Any]]) -> int:
             item.close = row["close"]
             item.volume = row["volume"]
             item.amount = row["amount"]
+            item.source_provider = row.get("source_provider", "unknown")
         count += 1
     return count
 
@@ -75,6 +77,7 @@ def _upsert_minute_bars(db: Session, rows: list[dict[str, Any]]) -> int:
             item.close = row["close"]
             item.volume = row["volume"]
             item.amount = row["amount"]
+            item.source_provider = row.get("source_provider", "unknown")
         count += 1
     return count
 
@@ -95,6 +98,7 @@ def _upsert_realtime_quotes(db: Session, rows: list[dict[str, Any]]) -> int:
             item.change_pct = row["change_pct"]
             item.volume = row["volume"]
             item.amount = row["amount"]
+            item.source_provider = row.get("source_provider", "unknown")
         count += 1
     return count
 
@@ -190,7 +194,10 @@ class DataSyncService:
                 start = start_date or from_cp
                 if start > end:
                     continue
-                fetched_rows = self.adapter.fetch_daily_bars(symbol=symbol, start_date=start, end_date=end)
+                fetched_rows = [
+                    {**row, "source_provider": settings.market_data_provider}
+                    for row in self.adapter.fetch_daily_bars(symbol=symbol, start_date=start, end_date=end)
+                ]
                 if not fetched_rows:
                     self.db.add(
                         DataQualityIssue(
@@ -235,7 +242,10 @@ class DataSyncService:
                 start = start_time or from_cp
                 if start > end:
                     continue
-                rows = self.adapter.fetch_minute_bars(symbol=symbol, start_time=start, end_time=end)
+                rows = [
+                    {**row, "source_provider": settings.market_data_provider}
+                    for row in self.adapter.fetch_minute_bars(symbol=symbol, start_time=start, end_time=end)
+                ]
                 total_rows += _upsert_minute_bars(self.db, rows)
                 cp.checkpoint_value = end.isoformat()
                 self.db.commit()
@@ -247,7 +257,10 @@ class DataSyncService:
     def sync_realtime(self, symbols: list[str] | None) -> SyncJob:
         def runner(_: SyncJob) -> dict[str, Any]:
             target_symbols = symbols or _list_symbols(self.db)
-            rows = self.adapter.fetch_realtime_quotes(target_symbols)
+            rows = [
+                {**row, "source_provider": settings.market_data_provider}
+                for row in self.adapter.fetch_realtime_quotes(target_symbols)
+            ]
             written = _upsert_realtime_quotes(self.db, rows)
             cp = _get_or_create_checkpoint(self.db, "realtime", "all")
             cp.checkpoint_value = datetime.utcnow().isoformat()
