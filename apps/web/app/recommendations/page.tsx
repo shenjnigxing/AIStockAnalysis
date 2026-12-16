@@ -15,7 +15,7 @@ export default async function RecommendationsPage() {
   const pageState = resolvePageState([recsRes, configRes], items.length > 0);
   const llmConfig = configRes.data.llm ?? {};
   const llmProvider = typeof llmConfig.provider === "string" ? llmConfig.provider : "未配置";
-  const llmEnabled = llmConfig.enabled === true;
+  const llmEnabled = llmProvider !== "mock" && llmConfig.api_key_configured === true;
 
   return (
     <main className="container">
