@@ -2,6 +2,8 @@ from datetime import date, timedelta
 
 from fastapi.testclient import TestClient
 
+from app.db.models import DailyBar
+from app.db.session import SessionLocal
 from app.main import app
 
 
@@ -45,11 +47,24 @@ def test_phase3_to_phase7_pipeline() -> None:
     assert client.post("/api/data/sync/master", json={"force_full": False}).status_code == 200
     assert client.post("/api/data/sync/realtime", json={"symbols": ["000001", "600000"]}).status_code == 200
 
-    # Backtests must not invent historical candles when no persisted daily bars exist.
-    missing_history = client.post("/api/backtest/run", json={"name": "missing-history", "symbol": "000001"})
-    assert missing_history.status_code == 409
+    # Legacy bars without provider provenance are not eligible for a real backtest.
     history_end = date.today()
     history_start = history_end - timedelta(days=120)
+    with SessionLocal() as db:
+        for offset in range(25):
+            db.add(DailyBar(
+                symbol="000001",
+                trade_date=history_start + timedelta(days=offset),
+                open=10.0,
+                high=10.5,
+                low=9.5,
+                close=10.1,
+                volume=1000,
+                amount=10100,
+            ))
+        db.commit()
+    missing_history = client.post("/api/backtest/run", json={"name": "missing-history", "symbol": "000001"})
+    assert missing_history.status_code == 409
     daily_sync = client.post(
         "/api/data/sync/daily",
         json={"symbols": ["000001"], "start_date": history_start.isoformat(), "end_date": history_end.isoformat()},
