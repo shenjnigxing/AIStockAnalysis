@@ -29,6 +29,7 @@ export default async function LiveTradingPage() {
 
   const latestAsset = assets[0];
   const brokerProvider = String(brokerStatus.provider ?? brokerCaps.provider ?? "unknown");
+  const brokerProviderLabel = ({ mock: "模拟券商", eastmoney: "东方财富适配" } as Record<string, string>)[brokerProvider] ?? "未配置";
   const brokerReady = brokerCaps.ready === true;
   const brokerSupports = (brokerCaps.supports ?? {}) as Record<string, boolean>;
   const brokerSupportLabels: Record<string, string> = {
@@ -137,20 +138,20 @@ export default async function LiveTradingPage() {
             buttonText="保存灰度配置"
           />
           <ApiActionFieldsForm
-            title="查询Broker能力"
+            title="查询券商能力"
             method="GET"
             path="/api/live/broker/capabilities?provider={provider}"
             pathTemplate="/api/live/broker/capabilities?provider={provider}"
             fields={[
               {
                 name: "provider",
-                label: "Broker Provider",
+                label: "券商接入",
                 kind: "select",
                 defaultValue: "mock",
                 includeInPayload: false,
                 options: [
-                  { label: "mock", value: "mock" },
-                  { label: "eastmoney", value: "eastmoney" }
+                  { label: "模拟券商", value: "mock" },
+                  { label: "东方财富适配", value: "eastmoney" }
                 ]
               }
             ]}
@@ -160,7 +161,7 @@ export default async function LiveTradingPage() {
         <div className="card brokerStatusCard">
           <div className="dashboardPanelHeading"><div><h2>券商连接状态</h2><p>当前服务端返回的连接摘要</p></div><span className={brokerReady ? "dataStatus status-completed" : "dataStatus status-failed"}>{brokerReady ? "能力已就绪" : "能力未就绪"}</span></div>
           <div className="dashboardFacts">
-            <div><span>接入通道</span><strong>{brokerProvider === "mock" ? "模拟券商" : brokerProvider}</strong></div>
+            <div><span>接入通道</span><strong>{brokerProviderLabel}</strong></div>
             <div><span>连接状态</span><strong>{String(brokerStatus.status ?? "未知") === "ok" ? "已响应" : "未确认"}</strong></div>
             <div><span>最近检测</span><strong>{String(brokerStatus.time ?? "暂无记录")}</strong></div>
           </div>
