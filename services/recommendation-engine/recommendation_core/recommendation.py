@@ -141,11 +141,49 @@ class RecommendationService:
         llm_name = llm.provider_name if llm else "disabled"
         llm_degraded_count = 0
 
-        candidates = list(
-            self.db.scalars(
-                select(ScreenerCandidate).order_by(ScreenerCandidate.screener_run_id.desc(), ScreenerCandidate.rank_no).limit(200)
-            ).all()
+        # A recommendation run must consume one coherent screener snapshot.
+        # Mixing candidates from several historical screener runs can introduce
+        # the same symbol more than once and violate uq_rec_run_symbol.
+        latest_screener_run_id = self.db.scalar(
+            select(ScreenerCandidate.screener_run_id)
+            .order_by(desc(ScreenerCandidate.screener_run_id))
+            .limit(1)
         )
+        candidates = []
+        if latest_screener_run_id is not None:
+            candidates = list(
+                self.db.scalars(
+                    select(ScreenerCandidate)
+                    .where(ScreenerCandidate.screener_run_id == latest_screener_run_id)
+                    .order_by(ScreenerCandidate.rank_no, desc(ScreenerCandidate.base_score))
+                    .limit(200)
+                ).all()
+            )
+
+        # Defensive normalization: preserve leading zeroes, but collapse
+        # whitespace variants and retain the strongest candidate per symbol.
+        unique_candidates: dict[str, ScreenerCandidate] = {}
+        for candidate in candidates:
+            normalized_symbol = (candidate.symbol or "").strip()
+            if not normalized_symbol:
+                continue
+            candidate.symbol = normalized_symbol
+            current = unique_candidates.get(normalized_symbol)
+            if current is None:
+                unique_candidates[normalized_symbol] = candidate
+                continue
+            if candidate.base_score > current.base_score:
+                candidate.risk_hints = json.dumps(
+                    sorted(set(_loads_json_list(candidate.risk_hints) + _loads_json_list(current.risk_hints))),
+                    ensure_ascii=True,
+                )
+                unique_candidates[normalized_symbol] = candidate
+            else:
+                current.risk_hints = json.dumps(
+                    sorted(set(_loads_json_list(current.risk_hints) + _loads_json_list(candidate.risk_hints))),
+                    ensure_ascii=True,
+                )
+        candidates = list(unique_candidates.values())
         if not candidates:
             write_audit(
                 self.db,
