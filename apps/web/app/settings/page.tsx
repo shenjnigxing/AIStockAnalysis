@@ -14,12 +14,37 @@ export default async function SettingsPage() {
   const items = settingsRes.data.items;
   const backups = backupRes.data.items;
   const pageState = resolvePageState([settingsRes, configCheckRes, backupRes, runtimeRes], items.length > 0);
+  const configCheck = configCheckRes.data as Record<string, unknown>;
+  const llm = (configCheck.llm ?? {}) as Record<string, unknown>;
+  const runtime = runtimeRes.data as Record<string, unknown>;
+  const services = (runtime.services ?? {}) as Record<string, unknown>;
+  const resilience = (runtime.resilience ?? {}) as Record<string, unknown>;
+  const configLabels: Record<string, string> = {
+    llm_enabled: "启用大模型", market_state: "市场状态", email: "邮件通知",
+    in_app: "站内通知", finished_at: "完成时间", max_single_order_amount: "单笔金额上限"
+  };
+  const valueLabel = (key: string, value: unknown) => {
+    if (typeof value === "boolean") return value ? "已启用" : "未启用";
+    if (Array.isArray(value)) return value.length ? value.map(String).join("、") : "无";
+    if (value && typeof value === "object") return "已配置";
+    if (key === "market_state") return ({ bullish: "强势", neutral: "中性", weak: "弱势", panic: "恐慌" } as Record<string, string>)[String(value)] ?? String(value);
+    return String(value ?? "—");
+  };
+  const parseConfig = (raw: unknown): Record<string, unknown> => {
+    if (typeof raw !== "string") return raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : { value: parsed };
+    } catch {
+      return { value: raw };
+    }
+  };
 
   return (
     <main className="container">
       <h1>设置中心</h1>
       <AutoRefresh intervalSeconds={30} />
-      <PageStateBanner state={pageState} detail={`配置项数=${items.length}`} />
+      <PageStateBanner state={pageState} detail={`已加载 ${items.length} 项应用配置`} />
       <div className="grid">
         <div className="card">
           <h2>推荐与LLM设置</h2>
@@ -86,13 +111,22 @@ export default async function SettingsPage() {
             </tbody>
           </table>
         </div>
-        <div className="card">
+        <div className="card settingsStatusCard">
           <h2>系统配置检查</h2>
-          <pre>{JSON.stringify(configCheckRes.data, null, 2)}</pre>
+          <div className="dashboardFacts">
+            <div><span>运行环境</span><strong>{String(configCheck.environment ?? "未知") === "dev" ? "本地开发" : String(configCheck.environment ?? "未知")}</strong></div>
+            <div><span>模型服务</span><strong>{String(llm.provider ?? "未配置") === "mock" ? "本地模拟" : String(llm.provider ?? "未配置")}</strong></div>
+            <div><span>模型密钥</span><strong>{llm.api_key_configured === true ? "已配置" : "未配置"}</strong></div>
+          </div>
         </div>
-        <div className="card">
+        <div className="card settingsStatusCard">
           <h2>运行健康</h2>
-          <pre>{JSON.stringify(runtimeRes.data, null, 2)}</pre>
+          <div className="dashboardFacts">
+            <div><span>整体状态</span><strong>{String(runtime.status ?? "unknown") === "ok" ? "正常" : "需关注"}</strong></div>
+            <div><span>数据库</span><strong>{String(services.db ?? "unknown") === "ok" ? "正常" : "异常"}</strong></div>
+            <div><span>备份数量</span><strong>{String(resilience.backup_count ?? 0)}</strong></div>
+            <div><span>24小时内备份</span><strong>{resilience.fresh_backup_within_24h === true ? "是" : "否"}</strong></div>
+          </div>
         </div>
         <div className="card">
           <h2>当前配置列表</h2>
@@ -109,7 +143,11 @@ export default async function SettingsPage() {
                 <tr key={String(item.config_key)}>
                   <td>{String(item.config_key)}</td>
                   <td>
-                    <pre>{String(item.config_value)}</pre>
+                    <div className="settingsConfigValue">
+                      {Object.entries(parseConfig(item.config_value)).map(([key, value]) => (
+                        <div key={key}><span>{configLabels[key] ?? key}</span><strong>{valueLabel(key, value)}</strong></div>
+                      ))}
+                    </div>
                   </td>
                 </tr>
               ))}
