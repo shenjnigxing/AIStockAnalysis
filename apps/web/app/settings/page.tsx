@@ -53,8 +53,8 @@ export default async function SettingsPage() {
             title="更新推荐配置"
             path="/api/settings/update"
             fields={[
-              { name: "config_key", label: "配置键", kind: "text", defaultValue: "recommendation", required: true },
-              { name: "llm_enabled", label: "启用LLM", kind: "boolean", defaultValue: true, payloadKey: "config_value.llm_enabled" },
+              { name: "config_key", label: "配置项", kind: "text", defaultValue: "recommendation", required: true, hidden: true },
+              { name: "llm_enabled", label: "启用 AI 辅助解释", kind: "boolean", defaultValue: true, payloadKey: "config_value.llm_enabled" },
               {
                 name: "market_state",
                 label: "市场状态",
@@ -62,10 +62,10 @@ export default async function SettingsPage() {
                 defaultValue: "neutral",
                 payloadKey: "config_value.market_state",
                 options: [
-                  { label: "bullish", value: "bullish" },
-                  { label: "neutral", value: "neutral" },
-                  { label: "weak", value: "weak" },
-                  { label: "panic", value: "panic" }
+                  { label: "强势", value: "bullish" },
+                  { label: "中性", value: "neutral" },
+                  { label: "弱势", value: "weak" },
+                  { label: "恐慌", value: "panic" }
                 ]
               }
             ]}
