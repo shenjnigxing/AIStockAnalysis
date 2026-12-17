@@ -25,6 +25,7 @@ export default async function DashboardPage() {
     kill_switch_control_ready: "紧急停机控制可用",
     audit_log_writable: "审计日志可写"
   };
+  const serviceLabels: Record<string, string> = { api: "应用接口", db: "数据库" };
 
   return (
     <main className="container">
@@ -62,7 +63,7 @@ export default async function DashboardPage() {
           <div className="dashboardPanelHeading"><div><h2>系统信息</h2><p>当前应用运行环境与接入模式</p></div><span className="dataStatus">{statusText(system.status)}</span></div>
           <div className="dashboardFacts">
             <div><span>应用服务</span><strong>投研服务</strong></div>
-            <div><span>运行环境</span><strong>{String(system.environment ?? "未知") === "dev" ? "本地开发" : String(system.environment ?? "未知")}</strong></div>
+            <div><span>运行环境</span><strong>{String(system.environment ?? "未知") === "dev" ? "本地开发" : String(system.environment ?? "未知") === "prod" ? "生产环境" : "其他环境"}</strong></div>
             <div><span>行情数据源</span><strong>{providerText(system.market_data_provider)}</strong></div>
             <div><span>券商接入</span><strong>{providerText(system.broker_provider)}</strong></div>
             <div><span>分析模型</span><strong>{providerText(system.llm_provider)}</strong></div>
@@ -71,7 +72,7 @@ export default async function DashboardPage() {
         <section className="card dashboardPanel">
           <div className="dashboardPanelHeading"><div><h2>运行健康</h2><p>服务连通性与备份状态</p></div><span className="dataStatus">{statusText(runtime.status)}</span></div>
           <div className="dashboardServiceList">
-            {Object.entries(services).map(([key, value]) => <div key={key}><span>{key === "api" ? "应用接口" : key === "db" ? "数据库" : key}</span><strong>{statusText(value)}</strong></div>)}
+            {Object.entries(services).filter(([key]) => key in serviceLabels).map(([key, value]) => <div key={key}><span>{serviceLabels[key]}</span><strong>{statusText(value)}</strong></div>)}
           </div>
           <div className="dashboardFacts">
             <div><span>备份数量</span><strong>{String(resilience.backup_count ?? 0)}</strong></div>
@@ -83,9 +84,9 @@ export default async function DashboardPage() {
           <div className="dashboardPanelHeading"><div><h2>灾备就绪</h2><p>关键恢复能力检查</p></div><span className="dataStatus">{statusText(readiness.status)}</span></div>
           <div className="readinessScore"><strong>{String(readiness.score ?? 0)}<small> / 100</small></strong><span>就绪评分</span></div>
           <div className="dashboardChecklist">
-            {Object.entries(checklist).map(([key, passed]) => <div key={key}><span>{checklistLabels[key] ?? "其他检查项"}</span><strong className={passed ? "isPassed" : "isPending"}>{passed ? "通过" : "未通过"}</strong></div>)}
+            {Object.entries(checklist).filter(([key]) => key in checklistLabels).map(([key, passed]) => <div key={key}><span>{checklistLabels[key]}</span><strong className={passed ? "isPassed" : "isPending"}>{passed ? "通过" : "未通过"}</strong></div>)}
           </div>
-          <p className="dashboardNote">最近备份标识：{String(readiness.latest_backup_marker || "暂无")}</p>
+          <p className="dashboardNote">最近备份：{readiness.latest_backup_marker ? "已生成" : "暂无记录"}</p>
         </section>
         <section className="card dashboardPanel dashboardTips">
           <h2>研究工作提示</h2>
