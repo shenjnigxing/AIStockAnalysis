@@ -77,12 +77,6 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
 
   return (
     <div className={isBacktests ? "appShell backtestShell" : "appShell"}>
-      <div className="campusTopBar">
-        <div className="campusTopInner">
-          <span>股票量化研究中心</span>
-          <span>官方信息门户</span>
-        </div>
-      </div>
       <header className="globalHeader">
         <div className="headerBrand">
           <div className="brandSeal" aria-hidden="true">
@@ -90,9 +84,9 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
           </div>
           <div className="brandText">
             <Link href="/" className="brandTitle">
-              股票投研系统
+              AI 投研终端
             </Link>
-            <p>个人证券分析与交易辅助官方门户</p>
+            <p>PERSONAL QUANT RESEARCH WORKSPACE</p>
           </div>
         </div>
         <nav className="topMenuBar" aria-label="主导航">
@@ -124,23 +118,11 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
       <section className="appMain">
         {!isBacktests && <header className="toolBar">
           <div className="toolInfo">
-            <div className="toolPath">当前位置：{pathname}</div>
+            <div className="toolPath"><Link href="/">工作台</Link><span aria-hidden="true">/</span>{currentLabel}</div>
             <div className="toolTitle">{currentLabel}</div>
             <p>{currentDescription}</p>
           </div>
-          <div className="toolActions">
-            {toolActions.map((item) =>
-              isMenuActive(pathname, item.href) ? (
-                <span key={item.href} className="toolAction active" aria-current="page">
-                  {item.label}
-                </span>
-              ) : (
-                <Link key={item.href} href={item.href} className="toolAction">
-                  {item.label}
-                </Link>
-              )
-            )}
-          </div>
+
         </header>}
         <div className="appContent">{children}</div>
       </section>
