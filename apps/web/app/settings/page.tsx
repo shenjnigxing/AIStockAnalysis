@@ -26,10 +26,12 @@ export default async function SettingsPage() {
   };
   const valueLabel = (key: string, value: unknown) => {
     if (typeof value === "boolean") return value ? "已启用" : "未启用";
-    if (Array.isArray(value)) return value.length ? value.map(String).join("、") : "无";
+    if (Array.isArray(value)) return value.length ? `${value.length} 项` : "无";
     if (value && typeof value === "object") return "已配置";
-    if (key === "market_state") return ({ bullish: "强势", neutral: "中性", weak: "弱势", panic: "恐慌" } as Record<string, string>)[String(value)] ?? String(value);
-    return String(value ?? "—");
+    if (key === "market_state") return ({ bullish: "强势", neutral: "中性", weak: "弱势", panic: "恐慌" } as Record<string, string>)[String(value)] ?? "未识别";
+    if (key === "max_single_order_amount" && typeof value === "number") return `${value.toLocaleString("zh-CN")} 元`;
+    if (key === "finished_at" && typeof value === "string") return value;
+    return "已配置";
   };
   const parseConfig = (raw: unknown): Record<string, unknown> => {
     if (typeof raw !== "string") return raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
@@ -115,9 +117,9 @@ export default async function SettingsPage() {
         <div className="card settingsStatusCard">
           <h2>系统配置检查</h2>
           <div className="dashboardFacts">
-            <div><span>运行环境</span><strong>{String(configCheck.environment ?? "未知") === "dev" ? "本地开发" : String(configCheck.environment ?? "未知")}</strong></div>
-            <div><span>行情数据源</span><strong>{String(configCheck.market_data_provider ?? "未知") === "mock" ? "模拟行情（演示）" : String(configCheck.market_data_provider ?? "未知") === "akshare" ? "AkShare 真实行情" : String(configCheck.market_data_provider ?? "未知")}</strong></div>
-            <div><span>模型服务</span><strong>{String(llm.provider ?? "未配置") === "mock" ? "本地模拟模型" : String(llm.provider ?? "未配置") === "openai_compat" ? "OpenAI 兼容模型" : String(llm.provider ?? "未配置")}</strong></div>
+            <div><span>运行环境</span><strong>{String(configCheck.environment ?? "未知") === "dev" ? "本地开发" : String(configCheck.environment ?? "未知") === "prod" ? "生产环境" : "其他环境"}</strong></div>
+            <div><span>行情数据源</span><strong>{String(configCheck.market_data_provider ?? "未知") === "mock" ? "模拟行情（演示）" : String(configCheck.market_data_provider ?? "未知") === "akshare" ? "AkShare 真实行情" : "其他数据源"}</strong></div>
+            <div><span>模型服务</span><strong>{String(llm.provider ?? "未配置") === "mock" ? "本地模拟模型" : String(llm.provider ?? "未配置") === "openai_compat" ? "OpenAI 兼容模型" : "其他模型服务"}</strong></div>
             <div><span>模型密钥</span><strong>{llm.api_key_configured === true ? "已配置" : "未配置"}</strong></div>
           </div>
         </div>
@@ -146,8 +148,8 @@ export default async function SettingsPage() {
                   <td>{configKeyLabels[String(item.config_key)] ?? "其他配置"}</td>
                   <td>
                     <div className="settingsConfigValue">
-                      {Object.entries(parseConfig(item.config_value)).map(([key, value]) => (
-                        <div key={key}><span>{configLabels[key] ?? "其他参数"}</span><strong>{valueLabel(key, value)}</strong></div>
+                      {Object.entries(parseConfig(item.config_value)).filter(([key]) => key in configLabels).map(([key, value]) => (
+                        <div key={key}><span>{configLabels[key]}</span><strong>{valueLabel(key, value)}</strong></div>
                       ))}
                     </div>
                   </td>
