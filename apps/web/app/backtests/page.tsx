@@ -71,7 +71,7 @@ export default async function BacktestsPage() {
       pending: "排队中",
       failed: "失败"
     };
-    return labels[normalized] ?? String(status);
+    return labels[normalized] ?? "状态未知";
   };
 
   return (
