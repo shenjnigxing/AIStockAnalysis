@@ -31,8 +31,7 @@ stock-assistant/
 ├─ packages/
 ├─ data/
 ├─ infra/
-├─ tests/
-└─ docs/
+└─ tests/
 ```
 
 Detailed blueprint is available at `docs/architecture/phase0_blueprint.md`.
@@ -41,11 +40,11 @@ Detailed blueprint is available at `docs/architecture/phase0_blueprint.md`.
 
 ### Prerequisites
 
-- **Python 3.11.x** for the backend. This matches `apps/api/Dockerfile` (`python:3.11-slim`).
+- **Python 3.11.x, 64-bit** for the backend. This matches `apps/api/Dockerfile` (`python:3.11-slim`).
 - Node.js and npm for the frontend.
 - Run the backend commands from `apps/api`; run the frontend commands from `apps/web` in a **separate terminal**.
 
-> Use Python 3.11 for this branch. The local virtual environment must be created with the 3.11 interpreter; running `python -m venv .venv` without selecting a version may pick a different system Python (for example, Python 3.14), which can cause native dependency imports such as `pydantic_core` to fail.
+> Use Python 3.11 (64-bit) for this branch. Create the virtual environment explicitly with the 3.11 interpreter. Do not reuse a virtual environment created with another Python version or architecture.
 
 ### 1. Create the environment file
 
@@ -71,22 +70,24 @@ Check that the Python 3.11 launcher is available:
 
 ```powershell
 py -3.11 --version
+py -0p
 ```
 
-If Python 3.11 is not installed, install Python 3.11 and open a new terminal. Then, from the repository root:
+If Python 3.11 is not installed, install Python 3.11 (64-bit) and open a new terminal. Then, from the repository root:
 
 ```powershell
 Set-Location apps/api
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python --version
+python -c "import sys, platform; print(sys.executable); print(platform.architecture()); print(platform.machine())"
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 python -c "import fastapi, pydantic, pydantic_core; print('fastapi', fastapi.__version__, '| pydantic', pydantic.__version__, '| pydantic-core', pydantic_core.__version__)"
 python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-Confirm that `python --version` reports Python 3.11.x before installing dependencies. If PowerShell blocks activation scripts, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` in that terminal, then activate the environment again.
+Before installing dependencies, confirm that `python --version` reports Python 3.11.x and the architecture reports 64bit. If PowerShell blocks activation scripts, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` in that terminal, then activate the environment again.
 
 **macOS / Linux**
 
@@ -97,15 +98,41 @@ cd apps/api
 python3.11 -m venv .venv
 source .venv/bin/activate
 python --version
+python -c "import sys, platform; print(sys.executable); print(platform.architecture()); print(platform.machine())"
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 python -c "import fastapi, pydantic, pydantic_core; print('fastapi', fastapi.__version__, '| pydantic', pydantic.__version__, '| pydantic-core', pydantic_core.__version__)"
 python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-Confirm that `python --version` reports Python 3.11.x before installing dependencies.
+Confirm that the interpreter is Python 3.11.x and 64-bit before installing dependencies.
 
-### 3. Run the frontend
+### 3. Repair a broken Pydantic Core installation (Windows PowerShell)
+
+If importing `pydantic_core` fails with `No module named 'pydantic_core._pydantic_core'`, run these commands from `apps/api` with the project virtual environment activated:
+
+```powershell
+python --version
+python -c "import sys, platform; print(sys.executable); print(platform.architecture()); print(platform.machine())"
+python -m pip show pydantic pydantic-core
+python -m pip install --force-reinstall --no-cache-dir --only-binary=:all: pydantic-core==2.23.4
+python -c "import pydantic_core; print(pydantic_core.__version__); print(pydantic_core.__file__)"
+python -c "import fastapi, pydantic; print(fastapi.__version__, pydantic.__version__)"
+```
+
+The pinned `pydantic-core==2.23.4` is the native-core version required by `pydantic==2.9.2`. The `--only-binary=:all:` option requires pip to install a compatible prebuilt wheel instead of attempting a source build.
+
+If the import still fails, collect diagnostics before changing code:
+
+```powershell
+python -m pip debug --verbose
+python -m pip check
+Get-ChildItem .venv\Lib\site-packages\pydantic_core\
+```
+
+Check that the package directory contains a Windows extension file named similar to `_pydantic_core*.pyd`. Also verify that the active interpreter is the expected 64-bit Python 3.11 executable under `apps/api/.venv`. If it is not, remove and recreate the virtual environment with `py -3.11 -m venv .venv`, then reinstall `requirements.txt`.
+
+### 4. Run the frontend
 
 Keep the backend terminal running. Open a **new terminal**, change to the repository root, and run:
 
@@ -115,7 +142,7 @@ npm install
 npm run dev
 ```
 
-### 4. Open
+### 5. Open
 
 - API: `http://localhost:8000/health`
 - Web: `http://localhost:3000`
