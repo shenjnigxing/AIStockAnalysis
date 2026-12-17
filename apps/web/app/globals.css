@@ -1242,3 +1242,114 @@ h1 { color: #1a3042; font-size: 28px; font-weight: 680; letter-spacing: -.7px; }
 }
 
 .dataCenterUpdated { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
+
+
+/* Product shell refresh: remove the legacy portal treatment and use a focused research-terminal hierarchy. */
+:root {
+  --bg: #f4f6f8;
+  --text: #182536;
+  --card: #ffffff;
+  --line: #e3e8ee;
+  --line-soft: #edf1f5;
+  --navy: #173b5e;
+  --navy-strong: #102b45;
+  --navy-soft: #285477;
+  --accent: #16836f;
+  --accent-soft: #e8f5f1;
+  --success: #16836f;
+  --warn: #a66b16;
+  --danger: #bd4b52;
+}
+
+body {
+  background: #f4f6f8;
+  color: #182536;
+  font-family: Inter, "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+}
+
+.globalHeader {
+  min-height: 76px;
+  padding: 12px clamp(18px, 3vw, 42px);
+  border: 0;
+  border-bottom: 1px solid #e6ebf0;
+  background: rgba(255,255,255,.96);
+  box-shadow: 0 3px 16px rgba(20, 39, 58, .045);
+  top: 0;
+}
+
+.headerBrand { min-width: 230px; gap: 12px; }
+.brandSeal {
+  width: 42px; height: 42px; border-radius: 12px;
+  background: linear-gradient(145deg, #1d806f, #13564f);
+  box-shadow: none; font-size: 14px; letter-spacing: 0;
+}
+.brandTitle {
+  color: #172d42; font-family: Inter, "Noto Sans SC", sans-serif;
+  font-size: 21px; font-weight: 750; letter-spacing: -.5px;
+}
+.brandText p { margin-top: 3px; color: #8794a1; font-size: 9px; letter-spacing: 1.05px; }
+
+.topMenuBar { gap: 5px; }
+.menuTrigger {
+  padding: 10px 13px; border: 0; border-radius: 9px;
+  color: #526273; font-size: 13px; font-weight: 650;
+}
+.menuDropdown.active .menuTrigger,
+.menuDropdown[open] .menuTrigger {
+  color: #126b5e; background: #edf6f3; border: 0;
+}
+.menuPanel {
+  top: calc(100% + 8px); padding: 9px; gap: 4px;
+  border: 1px solid #e4eaf0; border-radius: 12px;
+  border-top: 1px solid #e4eaf0; box-shadow: 0 18px 42px rgba(20,39,58,.14);
+}
+.menuPanelItem { padding: 10px 11px; border: 0; border-radius: 8px; background: transparent; color: #24384b; }
+.menuPanelItem:hover, .menuPanelItem.active { border: 0; background: #f1f7f5; }
+.menuPanelItem small { color: #82909d; }
+
+.appMain { min-height: calc(100vh - 76px); }
+.toolBar {
+  position: relative; top: auto; z-index: 1;
+  padding: 17px clamp(18px, 3vw, 42px);
+  border-bottom: 1px solid #e8edf1; background: #f8fafb;
+}
+.toolPath { display: flex; align-items: center; gap: 9px; color: #9aa5af; font-size: 11px; }
+.toolPath a { color: #6d7d8b; text-decoration: none; }
+.toolTitle {
+  margin: 5px 0 3px; color: #172d42;
+  font-family: Inter, "Noto Sans SC", sans-serif; font-size: 24px; font-weight: 720;
+}
+.toolInfo p { color: #82909c; font-size: 12px; }
+.appContent { background: #f4f6f8; overflow: visible; }
+.container { width: min(1440px, 100%); margin: 22px auto 0; padding: 0 clamp(16px, 2.5vw, 34px) 54px; }
+h1, .card h2 { font-family: Inter, "Noto Sans SC", sans-serif; letter-spacing: -.35px; }
+h1 { color: #172d42; font-size: clamp(25px, 2vw, 32px); font-weight: 740; }
+.card {
+  border: 1px solid #e5eaf0; border-radius: 14px; border-top: 1px solid #e5eaf0;
+  box-shadow: 0 5px 18px rgba(22, 42, 61, .035); padding: 20px;
+}
+.card h2 { color: #24394d; font-size: 17px; font-weight: 700; }
+button, .actionButton, .primaryLink {
+  border-radius: 9px;
+}
+.fieldInput, input, select, textarea {
+  border-color: #dce4eb; border-radius: 8px;
+}
+.dataCenterPage { gap: 16px; }
+.dataCenterHeading h1 { font-family: Inter, "Noto Sans SC", sans-serif; font-size: 28px; }
+.dataMetric { border-color: #e5eaf0; border-radius: 13px; box-shadow: 0 4px 14px rgba(22,42,61,.025); }
+.dataPanel { border-color: #e5eaf0; border-radius: 13px; box-shadow: 0 4px 14px rgba(22,42,61,.025); }
+.dataPanelHeader { padding: 18px 20px; }
+.dataPanelHeader h2 { font-size: 16px; color: #24394d; }
+.dataTable th { background: #f7f9fb; color: #788795; font-weight: 650; }
+.dataTable td { color: #35485a; }
+.dataActionCard { border-radius: 12px; border-color: #e5eaf0; box-shadow: 0 4px 14px rgba(22,42,61,.025); }
+
+@media (max-width: 760px) {
+  .globalHeader { align-items: flex-start; flex-direction: column; gap: 10px; padding: 12px 16px; }
+  .headerBrand { min-width: 0; }
+  .topMenuBar { width: 100%; justify-content: flex-start; }
+  .menuTrigger { padding: 8px 10px; }
+  .toolBar { padding: 13px 16px; }
+  .container { margin-top: 16px; padding-inline: 14px; }
+}
