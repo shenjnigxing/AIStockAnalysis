@@ -23,9 +23,11 @@ from app.api.routes.screener import router as screener_router
 from app.api.routes.settings import router as settings_router
 from app.api.routes.strategy import router as strategy_router
 from app.api.routes.system import router as system_router
+from app.api.routes.stock_market import router as stock_market_router
 
 api_router = APIRouter(dependencies=[Depends(require_api_token)])
 api_router.include_router(system_router, prefix="/api/system", tags=["system"])
+api_router.include_router(stock_market_router, prefix="/api/market", tags=["market"])
 api_router.include_router(data_router, prefix="/api/data", tags=["data"])
 api_router.include_router(init_router, prefix="/api/init", tags=["init"])
 api_router.include_router(screener_router, prefix="/api/screener", tags=["screener"])
