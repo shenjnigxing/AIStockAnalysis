@@ -549,6 +549,12 @@ class BacktestService:
             "max_participation_rate": round(max_participation_rate, 4),
             "execution_model": "signal_after_close_fill_next_session_open",
             "stamp_tax_rate": round(stamp_tax_rate, 6),
+            "cost_assumptions": {
+                "commission": round(commission_rate, 8),
+                "stamp_tax": round(stamp_tax_rate, 8),
+                "slippage": round(slippage_rate, 8),
+                "market_impact_bps": round(market_impact_bps, 4),
+            },
             "research_provenance": {
                 "snapshot_id": snapshot.id,
                 "snapshot_sha256": snapshot.snapshot_sha256,
