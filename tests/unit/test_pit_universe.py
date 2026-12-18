@@ -84,7 +84,8 @@ def test_pit_repository_is_append_only_and_identical_retries_are_idempotent():
         session.flush()
         assert repo.append([_snapshot()]) == 0
         with pytest.raises(ValueError, match="immutable PIT snapshot conflict"):
-            repo.append([_snapshot(is_st=True)])
+            repo.append([_snapshot(symbol="600000"), _snapshot(is_st=True)])
+        assert not session.new
     engine.dispose()
 
 
