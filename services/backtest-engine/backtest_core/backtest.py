@@ -189,6 +189,16 @@ class BacktestService:
                 "请先同步真实日线行情；系统不会生成模拟 K 线补齐历史数据。"
             )
 
+        adjustment_bases = {
+            str(getattr(bar, "adjustment_basis", "unknown") or "unknown").lower()
+            for bar in bars
+        }
+        if adjustment_bases != {"raw"}:
+            raise ConflictError(
+                "回测仅接受明确标记为 raw（未复权）的原始日线；"
+                "qfq、hfq 或 unknown 数据不能用于历史成交回放。"
+            )
+
         snapshot_rows, missing_ingestion_timestamp_count = _snapshot_bar_rows(bars)
         snapshot_payload = {
             "normalization_version": NORMALIZATION_VERSION,
