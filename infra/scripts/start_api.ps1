@@ -124,11 +124,12 @@ if ($Mock) {
     $env:MARKET_DATA_PROVIDER = "mock"
     Write-Host "行情数据源: mock（确定性演示数据）" -ForegroundColor Yellow
 } else {
-    & $python -c "import importlib.util,sys; sys.exit(0 if importlib.util.find_spec('akshare') else 1)"
+    & $python -c "import akshare; print('AkShare', getattr(akshare, '__version__', 'version unknown'))"
     if ($LASTEXITCODE -ne 0) {
-        Write-Warning "当前选中的解释器无法导入 akshare；真实行情同步会失败。请安装依赖，或通过 -Python 指定已安装 AkShare 的解释器。"
+        Write-Error "AkShare 在启动预检时导入失败，已停止启动，避免运行后再发生数据同步错误。"
+        exit 1
     } else {
-        Write-Host "行情数据源: akshare（真实数据可用）" -ForegroundColor Green
+        Write-Host "行情数据源: akshare（真实 import 检查通过）" -ForegroundColor Green
     }
 }
 
