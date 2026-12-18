@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from app.db.models import DailyBar
 from app.db.session import SessionLocal
 from app.main import app
+from strategy_test_utils import promote_strategies_for_acceptance_tests
 
 
 client = TestClient(app)
@@ -93,6 +94,7 @@ def test_phase3_to_phase7_pipeline() -> None:
     # A second screener snapshot must not mix historical candidates into one recommendation run.
     second_screen = client.post("/api/screener/run", json={"mode": "intraday", "filters": {"top_n": 20, "min_change_pct": -5}})
     assert second_screen.status_code == 200
+    promote_strategies_for_acceptance_tests()
 
     # Recommendation
     rec_response = client.post("/api/recommendation/run", json={"market_state": "neutral", "llm_enabled": True})
