@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { fetchSystemStatus } from "../lib/api";
+import { fetchApiResult, fetchSystemStatus } from "../lib/api";
+import { MarketOverviewPanel, type MarketOverview } from "./components/market-overview";
 
 const researchLinks = [
   { href: "/scanner", title: "市场扫描", description: "筛选交易机会，构建观察池", tag: "MARKET" },
@@ -9,7 +10,15 @@ const researchLinks = [
 ];
 
 export default async function HomePage() {
-  const apiStatus = await fetchSystemStatus();
+  const [apiStatus, overviewRes] = await Promise.all([
+    fetchSystemStatus(),
+    fetchApiResult<MarketOverview>("/api/market/overview", {
+      provider: "unknown",
+      ashares: { available: false, total: 0, up: 0, down: 0, flat: 0, amount: null, source: "", notice: "市场总览数据暂不可用，请检查行情服务。" },
+      global_indices: { available: false, items: [], source: "", notice: "全球指数数据暂不可用。" },
+      precious_metals: { available: false, items: [], source: "", notice: "贵金属数据暂不可用。" }
+    })
+  ]);
   const connected = apiStatus.status === "ok";
   const statusLabel = connected ? "研究服务运行正常" : "研究服务暂不可用";
 
@@ -39,6 +48,8 @@ export default async function HomePage() {
           <small>状态信息来自当前运行服务，不代表行情数据已完成校验。</small>
         </aside>
       </section>
+
+      <MarketOverviewPanel data={overviewRes.data} />
 
       <section className="homeSection">
         <div className="homeSectionHeading"><div><span className="eyebrow">RESEARCH WORKFLOW</span><h2>研究工作台</h2></div><span>从发现机会到验证决策</span></div>
