@@ -371,6 +371,8 @@ def _fake_daily_sync_service(uow: UnitOfWork, fetched_rows: list[dict]):
 
 
 def test_daily_sync_empty_response_does_not_advance_checkpoint(uow: UnitOfWork) -> None:
+    from stock_common.json_utils import loads_json
+
     checkpoint = uow.sync_checkpoints.get_or_create("daily", "000005")
     checkpoint.checkpoint_value = "2026-01-31"
     uow.commit()
