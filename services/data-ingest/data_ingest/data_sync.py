@@ -14,7 +14,6 @@ from typing import Any, Callable
 
 from stock_common.clock import trading_day, utcnow
 from stock_common.json_utils import dumps_json
-from stock_config.settings import settings
 from stock_db.models import SyncJob
 from stock_db.repositories.unit_of_work import UnitOfWork
 from stock_logger.audit import write_audit
