@@ -109,6 +109,10 @@ def stock_chart(
         else:
             source = provider
             notice = f"暂未取得该周期分钟行情。{upstream_error or '请检查行情数据源后重试。'}"
+        if period == "five_day" and bars:
+            covered_days = len({bar["time"][:10] for bar in bars})
+            if covered_days < 5:
+                notice += f" 当前仅覆盖 {covered_days} 个交易日，五日历史尚不完整。"
         return {
             "symbol": symbol, "name": name, "period": period, "adjust": "none",
             "bars": bars, "count": len(bars), "provider": adapter.upstream_usage.get("minute", provider),
