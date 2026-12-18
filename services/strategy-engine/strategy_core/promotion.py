@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 from math import isfinite
+import re
 from typing import Any, Mapping
 
 REQUIRED_VALIDATION_METRICS = (
@@ -33,6 +34,8 @@ def _metrics_issue(metrics: Any, label: str) -> str | None:
         return f"{label}换手率不能为负数"
     if not 0.0 <= float(metrics["win_rate"]) <= 1.0:
         return f"{label}胜率必须位于0到1之间"
+    if metrics.get("execution_constraints_verified") is not True:
+        return f"{label}执行限制证据不完整，不能用于策略晋级"
     if float(metrics["pnl_ratio"]) < 0:
         return f"{label}盈亏比不能为负数"
     costs = metrics.get("cost_assumptions")
@@ -59,6 +62,19 @@ def validation_report_issue(report: Mapping[str, Any]) -> str | None:
         return "Walk-forward 折报告不完整"
     if report.get("holdout_used_for_parameter_selection") is not False:
         return "最终 holdout 未被证明与参数选择隔离"
+    provenance = report.get("provenance")
+    if not isinstance(provenance, Mapping):
+        return "验证报告来源证明缺失"
+    snapshot_sha = provenance.get("source_snapshot_sha256")
+    commit_sha = provenance.get("code_commit_sha")
+    if not isinstance(snapshot_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", snapshot_sha):
+        return "验证报告行情快照 SHA-256 缺失或无效"
+    if not isinstance(commit_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", commit_sha):
+        return "验证报告代码提交 SHA 缺失或无效"
+    if not isinstance(provenance.get("strategy_version"), str) or not provenance["strategy_version"].strip():
+        return "验证报告策略版本缺失"
+    if not isinstance(provenance.get("cost_model_version"), str) or not provenance["cost_model_version"].strip():
+        return "验证报告成本模型版本缺失"
     trials = report.get("parameter_search_trials")
     if isinstance(trials, bool) or not isinstance(trials, int) or trials <= 0:
         return "参数搜索试验次数缺失或无效"
