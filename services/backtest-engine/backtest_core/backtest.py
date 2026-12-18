@@ -27,13 +27,13 @@ from stock_db.models import (
 from stock_db.repositories.unit_of_work import UnitOfWork
 from stock_logger.audit import write_audit
 
-#: Minimum number of daily bars required to evaluate the strategy.
-MIN_BARS = 21
+#: Default minimum is roughly three trading years; unit tests may inject a smaller threshold.
+MIN_BARS = 756
 
 #: Bump these values whenever their calculation or execution semantics change.
 NORMALIZATION_VERSION = "daily-bars-v1"
 STRATEGY_VERSION = "ma5-ma20-momentum-stop-v1"
-COST_MODEL_VERSION = "cn-a-share-commission-stamp-slippage-v1"
+COST_MODEL_VERSION = "cn-a-share-commission-stamp-slippage-impact-v2"
 
 #: Trading days per year, used for the annualised metrics.
 TRADING_DAYS_PER_YEAR = 252
@@ -71,6 +71,11 @@ def _snapshot_bar_rows(bars: list) -> tuple[list[dict], int]:
             "upstream_provider": str(getattr(bar, "upstream_provider", "unknown") or "unknown"),
             "adjustment_basis": str(getattr(bar, "adjustment_basis", "unknown") or "unknown"),
             "ingested_at": ingested_at.isoformat() if ingested_at else None,
+            "is_suspended": getattr(bar, "is_suspended", None),
+            "limit_up_price": float(bar.limit_up_price) if getattr(bar, "limit_up_price", None) is not None else None,
+            "limit_down_price": float(bar.limit_down_price) if getattr(bar, "limit_down_price", None) is not None else None,
+            "limit_rule_source": str(getattr(bar, "limit_rule_source", "unknown") or "unknown"),
+            "limit_rule_version": str(getattr(bar, "limit_rule_version", "unknown") or "unknown"),
         }
         if not all(math.isfinite(row[key]) for key in ("open", "high", "low", "close", "volume", "amount")):
             raise ConflictError("行情包含 NaN 或无穷值，拒绝创建研究快照。")
@@ -97,9 +102,54 @@ def _bars_from_snapshot(snapshot_json: str, expected_sha256: str) -> list:
             upstream_provider=row["upstream_provider"],
             adjustment_basis=row["adjustment_basis"],
             ingested_at=datetime.fromisoformat(row["ingested_at"]) if row["ingested_at"] else None,
+            is_suspended=row["is_suspended"],
+            limit_up_price=float(row["limit_up_price"]) if row["limit_up_price"] is not None else None,
+            limit_down_price=float(row["limit_down_price"]) if row["limit_down_price"] is not None else None,
+            limit_rule_source=row["limit_rule_source"],
+            limit_rule_version=row["limit_rule_version"],
         )
         for row in payload["bars"]
     ]
+
+
+def _execution_block_reason(bar, side: str, trade_date: date, entry_date: date | None) -> str | None:
+    """Fail closed when A-share execution restrictions are not evidenced."""
+    if bar.is_suspended is None:
+        return "suspension_status_unknown"
+    if bar.is_suspended:
+        return "suspended"
+    if (
+        bar.limit_up_price is None
+        or bar.limit_down_price is None
+        or bar.limit_rule_source == "unknown"
+        or bar.limit_rule_version == "unknown"
+    ):
+        return "price_limit_rule_unknown"
+    if side == "buy" and float(bar.open) >= float(bar.limit_up_price) - 1e-8:
+        return "limit_up_unfillable"
+    if side == "sell" and float(bar.open) <= float(bar.limit_down_price) + 1e-8:
+        return "limit_down_unfillable"
+    if side == "sell" and (entry_date is None or trade_date <= entry_date):
+        return "t_plus_1_not_sellable"
+    return None
+
+
+def _market_impact_rate(
+    order_notional: float,
+    trailing_average_turnover: float,
+    impact_bps: float,
+    max_participation_rate: float,
+) -> tuple[float | None, str | None]:
+    """Estimate impact from only the preceding sessions' turnover."""
+    if trailing_average_turnover <= 0 or not math.isfinite(trailing_average_turnover):
+        return None, "liquidity_history_unknown"
+    if order_notional <= 0 or not math.isfinite(order_notional):
+        return None, "invalid_order_notional"
+    if order_notional > trailing_average_turnover * max_participation_rate:
+        return None, "participation_limit_exceeded"
+    participation = order_notional / trailing_average_turnover
+    impact_rate = (impact_bps / 10_000.0) * math.sqrt(participation)
+    return impact_rate, None
 
 
 def _max_drawdown(equity: list[float]) -> float:
@@ -115,8 +165,11 @@ def _max_drawdown(equity: list[float]) -> float:
 class BacktestService:
     """Runs a single-symbol, long-only backtest over persisted daily bars."""
 
-    def __init__(self, uow: UnitOfWork) -> None:
+    def __init__(self, uow: UnitOfWork, min_bars: int = MIN_BARS) -> None:
+        if min_bars < 21:
+            raise ValueError("min_bars cannot be lower than the strategy warm-up requirement (21).")
         self.uow = uow
+        self.min_bars = int(min_bars)
 
     def _load_bars(self, symbol: str, start_date: str | None, end_date: str | None) -> list:
         provider = settings.effective_market_data_provider
@@ -128,9 +181,9 @@ class BacktestService:
         name = payload.get("name") or f"backtest-{utcnow().strftime('%Y%m%d%H%M%S')}"
         symbol = str(payload.get("symbol", "000001"))
         bars = self._load_bars(symbol, payload.get("start_date"), payload.get("end_date"))
-        if len(bars) < MIN_BARS:
+        if len(bars) < self.min_bars:
             raise ConflictError(
-                f"{symbol} 在所选区间只有 {len(bars)} 条已入库日线，至少需要 {MIN_BARS} 条才能执行回测。"
+                f"{symbol} 在所选区间只有 {len(bars)} 条已入库日线，至少需要 {self.min_bars} 条才能执行回测。"
                 "请先同步真实日线行情；系统不会生成模拟 K 线补齐历史数据。"
             )
 
