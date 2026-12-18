@@ -7,7 +7,7 @@ export default async function BacktestsPage() {
   const jobs = jobsRes.data.items;
   const rangeEnd = new Date();
   const rangeStart = new Date(rangeEnd);
-  rangeStart.setDate(rangeStart.getDate() - 120);
+  rangeStart.setDate(rangeStart.getDate() - 1200);
   const defaultEndDate = rangeEnd.toISOString().slice(0, 10);
   const defaultStartDate = rangeStart.toISOString().slice(0, 10);
   const latestJob = jobs[0];
@@ -47,9 +47,17 @@ export default async function BacktestsPage() {
     downside_volatility: "下行波动率", sharpe: "夏普比率", sortino: "索提诺比率",
     calmar: "卡玛比率", win_rate: "胜率", pnl_ratio: "盈亏比", turnover: "换手率",
     avg_holding_days: "平均持仓天数", total_trades: "交易次数", slippage_impact: "滑点率",
-    cost_impact: "交易成本占比", capacity_hint: "策略容量提示"
+    cost_impact: "交易成本占比", capacity_hint: "策略容量提示",
+    execution_model: "成交时序", execution_constraints_verified: "成交限制已核验",
+    unknown_suspension_bars: "停牌状态未知日数", unknown_price_limit_bars: "涨跌停规则未知日数",
+    execution_restriction_counts: "未成交原因", market_impact_bps: "冲击成本基点",
+    market_impact_cost: "市场冲击成本", slippage_cost: "滑点成本",
+    max_participation_rate: "最大成交量参与率", stamp_tax_rate: "卖出印花税率",
+    pending_orders_at_end: "期末未成交信号", unfilled_order_count: "未成交委托数",
+    ending_cash: "期末现金", ending_market_value: "期末持仓市值", ending_equity: "期末总权益",
+    research_provenance: "行情快照与来源"
   };
-  const percentageMetrics = new Set(["total_return", "annual_return", "benchmark_return", "excess_return", "max_drawdown", "volatility", "downside_volatility", "win_rate", "turnover", "slippage_impact", "cost_impact"]);
+  const percentageMetrics = new Set(["total_return", "annual_return", "benchmark_return", "excess_return", "max_drawdown", "volatility", "downside_volatility", "win_rate", "turnover", "slippage_impact", "cost_impact", "market_impact_cost", "slippage_cost", "max_participation_rate", "stamp_tax_rate"]);
   const formatMetric = (key: string, value: unknown) => {
     if (typeof value === "number") {
       const formatted = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 }).format(
@@ -58,6 +66,31 @@ export default async function BacktestsPage() {
       return percentageMetrics.has(key) ? formatted + "%" : formatted;
     }
     if (key === "capacity_hint") return ({ low: "较低", medium: "中等", high: "较高" } as Record<string, string>)[String(value)] ?? "未评估";
+    if (key === "execution_constraints_verified") return value === true ? "已核验" : "未核验，不允许受限成交";
+    if (key === "execution_model") return "收盘后生成信号，下一交易日开盘撮合";
+    if (key === "execution_restriction_counts" && value && typeof value === "object") {
+      const labels: Record<string, string> = {
+        suspension_status_unknown: "停牌状态未知",
+        suspended: "停牌",
+        price_limit_rule_unknown: "涨跌停规则未知",
+        limit_up_unfillable: "开盘涨停，买入不成交",
+        limit_down_unfillable: "开盘跌停，卖出不成交",
+        t_plus_1_not_sellable: "T+1 尚不可卖",
+        liquidity_history_unknown: "历史成交额不足",
+        participation_limit_exceeded: "超过成交量参与率上限"
+      };
+      const counts = Object.entries(value as Record<string, unknown>)
+        .map(([reason, count]) => `${labels[reason] ?? "其他限制"} ${String(count)} 次`);
+      return counts.length ? counts.join("；") : "无";
+    }
+    if (key === "research_provenance" && value && typeof value === "object") {
+      const item = value as Record<string, unknown>;
+      const snapshot = item.snapshot_id ? `快照 #${String(item.snapshot_id)}` : "快照未关联";
+      const status = item.provenance_complete === true ? "来源信息完整" : "部分来源信息未知";
+      const hash = typeof item.snapshot_sha256 === "string" ? item.snapshot_sha256.slice(0, 12) : "";
+      return [snapshot, status, hash ? `哈希 ${hash}` : ""].filter(Boolean).join(" · ");
+    }
+    if (typeof value === "boolean") return value ? "是" : "否";
     return typeof value === "string" ? value : "—";
   };
 
@@ -79,7 +112,7 @@ export default async function BacktestsPage() {
       <header className="backtestHeader">
         <div>
           <h1>回测中心</h1>
-          <p>运行策略、比较历史任务并查看回测结果</p>
+          <p>运行策略、比较历史任务并查看回测结果。默认区间约覆盖三年，回测至少需要 756 根日线。</p>
         </div>
         <AutoRefresh intervalSeconds={30} showRefreshButton />
       </header>
