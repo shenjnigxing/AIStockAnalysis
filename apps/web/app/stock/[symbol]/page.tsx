@@ -37,7 +37,7 @@ function riskTagLabel(tag: string): string {
   };
   if (labels[normalized]) return labels[normalized];
   const volatility = normalized.match(/^volatility[_:](\d+(?:\.\d+)?)$/);
-  if (volatility) return \`波动率指标为 \${volatility[1]}，数值越高代表近期价格起伏越大\`;
+  if (volatility) return "波动率指标为 " + volatility[1] + "，数值越高代表近期价格起伏越大";
   return "存在其他风险因素，建议结合具体指标和历史走势核验";
 }
 
