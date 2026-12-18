@@ -27,3 +27,4 @@ class BacktestRunRequest(BaseModel):
 class BacktestCompareRequest(BaseModel):
     left_job_id: int
     right_job_id: int
+\n\nclass WalkForwardRunRequest(BacktestRunRequest):\n    strategy_key: str = Field(min_length=1, max_length=64)\n
