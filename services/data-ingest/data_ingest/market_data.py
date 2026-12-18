@@ -152,6 +152,41 @@ def _to_datetime(value: Any) -> datetime | None:
     return datetime.combine(parsed, datetime.min.time()) if parsed else None
 
 
+def _attach_market_quality(result: dict[str, Any]) -> dict[str, Any]:
+    """Attach source-level availability metadata without mistaking fetch time for quote time."""
+    markets: list[dict[str, Any]] = []
+    for key, label in (("ashares", "A股全市场"), ("global_indices", "全球主要指数"), ("precious_metals", "贵金属")):
+        payload = result.get(key) or {}
+        items = payload.get("items") or []
+        available = bool(payload.get("available"))
+        quote_types = {item.get("quote_type") for item in items if isinstance(item, dict)}
+        if not available:
+            state, state_label = "unavailable", "暂不可用"
+        elif "daily_close" in quote_types:
+            state, state_label = "delayed", "历史收盘数据"
+        else:
+            state, state_label = "available", "行情快照可用"
+        record_count = payload.get("total", len(items))
+        markets.append({
+            "key": key, "label": label, "state": state, "state_label": state_label,
+            "source": payload.get("source") or "未取得数据源",
+            "record_count": int(record_count or 0),
+            "checked_at": payload.get("captured_at") or result.get("captured_at"),
+            "notice": payload.get("notice") or "",
+        })
+    available_count = sum(item["state"] != "unavailable" for item in markets)
+    degraded = any(item["state"] != "available" for item in markets)
+    status = "unavailable" if available_count == 0 else "degraded" if degraded else "healthy"
+    result["data_quality"] = {
+        "status": status, "checked_at": result.get("captured_at"),
+        "available_markets": available_count, "total_markets": len(markets),
+        "markets": markets,
+        "warnings": [f'{item["label"]}：{item["notice"] or item["state_label"]}' for item in markets if item["state"] != "available"],
+        "timestamp_semantics": "checked_at 是本次接口采集时间，不代表每条行情的实际成交时间。",
+    }
+    return result
+
+
 def _resolve(ak: Any, *names: str) -> tuple[Callable[..., Any] | None, str]:
     """Resolve an AkShare endpoint by name, honouring legacy aliases."""
     for name in names:
@@ -739,12 +774,12 @@ class AkshareMarketDataAdapter:
             "precious_metals": dict(empty),
         }
         if self.mock_enabled:
-            return result
+            return _attach_market_quality(result)
         if self._ak is None:
             message = self._missing_dependency_message()
             for key in ("ashares", "global_indices", "precious_metals"):
                 result[key]["notice"] = message
-            return result
+            return _attach_market_quality(result)
 
         # A-share breadth: use the complete Eastmoney spot snapshot, not the
         # small subset of symbols stored in the user's watchlist.
@@ -960,5 +995,5 @@ class AkshareMarketDataAdapter:
             "notice": "" if metal_items else "贵金属行情获取失败：" + "；".join(metal_failures),
         }
 
-        return result
+        return _attach_market_quality(result)
 
