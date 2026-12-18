@@ -83,7 +83,10 @@ class DataSyncService:
 
         try:
             result = runner(job)
-            job.status = "completed"
+            # Daily sync can succeed for most symbols while individual
+            # upstream requests fail. Do not report that mixed outcome as a
+            # fully successful job.
+            job.status = "partial" if result.get("failed_symbols") else "completed"
             job.result_json = dumps_json(result)
             job.finished_at = utcnow()
             self._audit("data.sync.completed", f"job_id={job_id}; job_type={job_type}")
