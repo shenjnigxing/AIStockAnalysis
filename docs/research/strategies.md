@@ -103,3 +103,10 @@ StrategyService.ensure_definitions() 首次使用时将内置 STRATEGY_SPECS 实
 - 加策略注册表测试、边界值测试；
 - 在 strategy_service 和 API 层验证持久化行为；
 - 若参数可调，测试证明参数确实进入 evaluator，而不只是保存入库。\n\n## 10. 策略回测适配边界\n\n- Backtest API 的 `strategy_key` 显式选择注册表战法；未指定时保留旧 MA5/MA20 兼容策略。\n- 策略 evaluator 每次只看到截至当前收盘的历史 bars 前缀；未来 bars 不参与当前信号。\n- 现有 T+1 开盘撮合、停牌/涨跌停阻断、成本模型和风控退出不由策略 evaluator 改写。\n- VWAP、主力资金、公告事件、龙虎榜、大单资金、回购/业绩类战法目前缺少可用的 PIT 外部证据，回测适配器会 fail closed。不能用当前快照或默认 0 伪造历史输入。\n- market_state 暂为整次请求的静态输入，默认 neutral；尚未具备逐日 PIT 市场状态序列。\n
+
+## 11. 参数化信号与 Walk-forward 晋级
+
+- 注册表 evaluator 目前支持 `strategy_params.hit_threshold`（40–90），默认值保持原有策略阈值；Walk-forward 仅搜索 50、55、60、65、70 五个候选阈值。
+- 训练参数选择、每折 OOS、最终 holdout 均由真实 BacktestService 执行并持久化；最终 holdout 不参与参数选择。
+- 当前不是每个战法都有独立参数空间。没有实现并测试的策略特有参数不得放入搜索空间，也不能声称已优化。
+- 只有所有 OOS 折及 holdout 均满足回测文档所列绩效阈值和执行证据要求，才允许 validation_status 变为 passed。
