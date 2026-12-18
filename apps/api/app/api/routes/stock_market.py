@@ -9,6 +9,7 @@ from app.api.deps import get_uow
 from data_ingest.market_data import AkshareMarketDataAdapter
 from stock_config.settings import settings
 from stock_db.repositories.unit_of_work import UnitOfWork
+from stock_common.clock import trading_day
 
 router = APIRouter()
 
@@ -54,7 +55,7 @@ def stock_chart(
         try:
             adapter = AkshareMarketDataAdapter()
             rows = adapter.fetch_daily_bars_adjusted(
-                symbol, date.today() - timedelta(days=900), date.today(), "qfq"
+                symbol, trading_day() - timedelta(days=900), trading_day(), "qfq"
             )
         except Exception as exc:
             raise HTTPException(
