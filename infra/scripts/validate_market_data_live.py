@@ -38,14 +38,14 @@ def parse_args() -> argparse.Namespace:
 def minute_window(trade_day: date) -> tuple[datetime, datetime]:
     """Choose a recent intraday window that is likely to exist on the selected day."""
     tz = ZoneInfo("Asia/Shanghai")
-    now = datetime.now(tz)
+    now = datetime.now(tz).replace(tzinfo=None)
     if trade_day == now.date():
-        current = now.time().replace(tzinfo=None)
+        current = now.time()
         if daytime(9, 30) <= current <= daytime(11, 30):
-            end = current.replace(second=0, microsecond=0)
+            end = now.replace(second=0, microsecond=0)
             start = max(datetime.combine(trade_day, daytime(9, 30)), end - timedelta(minutes=20))
         elif daytime(13, 0) <= current <= daytime(15, 0):
-            end = current.replace(second=0, microsecond=0)
+            end = now.replace(second=0, microsecond=0)
             start = max(datetime.combine(trade_day, daytime(13, 0)), end - timedelta(minutes=20))
         elif current > daytime(15, 0):
             start, end = datetime.combine(trade_day, daytime(14, 30)), datetime.combine(trade_day, daytime(15, 0))
@@ -77,7 +77,7 @@ def main() -> int:
 
     # Daily bars: test every symbol independently so one unavailable listing
     # does not hide the health of the other exchanges.
-    end_day = date.today()
+    end_day = datetime.now(ZoneInfo("Asia/Shanghai")).date()
     start_day = end_day - timedelta(days=max(7, args.history_days))
     daily_results = []
     for symbol in symbols:
