@@ -92,14 +92,9 @@ class RecommendationService:
     # helpers
     # ------------------------------------------------------------------
     def _enabled_strategy_keys(self) -> list[str]:
-        keys = self.uow.strategy_definitions.enabled_keys()
-        if keys:
-            return keys
-        # No explicit configuration yet: fall back to the built-in registry.
-        if self.uow.strategy_definitions.count() > 0:
-            # Every strategy was deliberately disabled.
-            return []
-        return [strategy.strategy_key for strategy in self.registry.list_strategies()]
+        # No implicit fallback: only explicitly enabled + validation-passed
+        # definitions may influence recommendation scoring.
+        return self.uow.strategy_definitions.enabled_keys()
 
     def _bars_by_symbol(self, symbols: list[str], limit: int = 60) -> dict[str, list[dict]]:
         result: dict[str, list[dict]] = {}
@@ -282,6 +277,10 @@ class RecommendationService:
             candidate = unique[symbol]
             signals = grouped_signals.get(symbol, [])
             hit_signals = [signal for signal in signals if signal.hit]
+            # Candidates without a hit from a promoted strategy are not ranked
+            # or assigned a recommendation score; they remain outside the list.
+            if not hit_signals:
+                continue
 
             signal_risks: list[str] = []
             conflict_tags: list[str] = []
@@ -371,6 +370,8 @@ class RecommendationService:
             rows.append(row)
 
         rows.sort(key=lambda item: item.total_score, reverse=True)
+        if not rows:
+            run.status = "empty"
         trade_date = trading_day()
         for index, row in enumerate(rows, start=1):
             row.final_rank = index
