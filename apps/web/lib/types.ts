@@ -10,6 +10,7 @@ export type ApiHealth = {
 
 export type RecommendationItem = {
   symbol: string;
+  name: string;
   final_rank: number;
   recommendation_level: "A" | "B" | "C" | "D";
   total_score: number;
