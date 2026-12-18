@@ -395,6 +395,12 @@ class RecommendationProfileService:
                     penalty += 2.0
 
                 score = round(max(0.0, min(100.0, raw_score - penalty)), 2)
+                score_issue = _profile_score_issue(
+                    score, float(spec.get("minimum_score", PROFILE_MIN_QUALIFIED_SCORE))
+                )
+                if score_issue:
+                    excluded_by_gate[score_issue] = excluded_by_gate.get(score_issue, 0) + 1
+                    continue
                 reasons: list[str] = []
                 for signal in sorted(hit_signals, key=lambda item: item.score, reverse=True)[:3]:
                     reasons.extend(signal.reasons[:1])
@@ -428,6 +434,35 @@ class RecommendationProfileService:
                     "data_quality": data_quality,
                 })
             scored.sort(key=lambda item: item["score"], reverse=True)
+            qualified_count = len(scored)
+            minimum_candidate_count = int(
+                spec.get("minimum_candidates", PROFILE_MIN_CANDIDATES)
+            )
+            minimum_issue = _profile_minimum_candidate_issue(
+                qualified_count, minimum_candidate_count
+            )
+            if minimum_issue:
+                profiles.append({
+                    "key": spec["key"], "name": spec["name"], "horizon": spec["horizon"],
+                    "risk": spec["risk"], "description": spec["description"],
+                    "eligibility_note": PROFILE_ELIGIBILITY_NOTES.get(
+                        spec["key"], "必须命中该方案的核心战法；未命中不进入榜单。"
+                    ),
+                    "status": "empty", "candidate_count": 0, "items": [],
+                    "qualified_candidate_count": qualified_count,
+                    "minimum_candidate_count": minimum_candidate_count,
+                    "minimum_score_threshold": float(
+                        spec.get("minimum_score", PROFILE_MIN_QUALIFIED_SCORE)
+                    ),
+                    "notice": minimum_issue,
+                    "excluded_count": sum(excluded_by_gate.values()),
+                    "exclusion_reasons": [
+                        {"reason": reason, "count": count}
+                        for reason, count in sorted(excluded_by_gate.items())
+                    ],
+                    "strategy_keys": selected_keys,
+                })
+                continue
             for index, item in enumerate(scored[:limit], start=1):
                 item["rank"] = index
             profiles.append({
@@ -436,8 +471,13 @@ class RecommendationProfileService:
                 "eligibility_note": PROFILE_ELIGIBILITY_NOTES.get(
                     spec["key"], "必须命中该方案的核心战法；未命中不进入榜单。"
                 ),
-                "status": "ready" if scored else "empty",
-                "candidate_count": len(scored), "items": scored[:limit],
+                "status": "ready",
+                "candidate_count": qualified_count, "items": scored[:limit],
+                "qualified_candidate_count": qualified_count,
+                "minimum_candidate_count": minimum_candidate_count,
+                "minimum_score_threshold": float(
+                    spec.get("minimum_score", PROFILE_MIN_QUALIFIED_SCORE)
+                ),
                 "excluded_count": sum(excluded_by_gate.values()),
                 "exclusion_reasons": [
                     {"reason": reason, "count": count}
