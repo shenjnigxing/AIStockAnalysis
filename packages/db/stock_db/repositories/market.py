@@ -68,6 +68,15 @@ class TradingCalendarRepository(BaseRepository[TradingCalendar]):
             return None
         return bool(row.is_open)
 
+    def open_dates_between(self, start_date: date, end_date: date) -> set[date]:
+        """Return known exchange-open dates in an inclusive interval."""
+        stmt = select(TradingCalendar.trade_date).where(
+            TradingCalendar.trade_date >= start_date,
+            TradingCalendar.trade_date <= end_date,
+            TradingCalendar.is_open.is_(True),
+        )
+        return set(self.session.scalars(stmt).all())
+
     def upsert(self, rows: list[dict]) -> int:
         count = 0
         for row in rows:
