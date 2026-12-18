@@ -73,7 +73,7 @@ PIT Repository 只允许追加；相同内容重试幂等，已存在日期快�
 | 每日总/流通市值 | TuShare Pro daily_basic | 按 trade_date 拉取历史 total_mv / circ_mv；权限 2000 积分，单次最多 6000 行；原始单位万元 | 入库前乘 10,000 统一为 CNY；逐日检查证券覆盖率 |
 | 行业历史成分 | TuShare Pro index_member_all | 提供 in_date / out_date 行业成分区间；权限 2000 积分，单次最多 2000 行 | 按 in_date <= trade_date 且 (out_date 为空或 out_date >= trade_date) 重建时点行业，不用 is_new 当前标志回填历史 |
 
-官方文档：stock_st、daily_basic、index_member_all。TuShare Pro 需要 token 和相应积分；目前仓库没有接入 TuShare token，也没有验证账户权限，故只作为候选方案，不自动启用。正式接入前应做单日 canary、全量分页/行数核验、字段单位核验、跨源抽样对账和历史覆盖报告。
+官方文档：[stock_st](https://tushare.pro/document/2?doc_id=397)、[daily_basic](https://tushare.pro/document/2?doc_id=32)、[index_member_all](https://tushare.pro/document/2?doc_id=335)。TuShare Pro 需要 token 和相应积分；目前仓库没有接入 TuShare token，也没有验证账户权限，故只作为候选方案，不自动启用。正式接入前应做单日 canary、全量分页/行数核验、字段单位核验、跨源抽样对账和历史覆盖报告。
 
 公开 GitHub 数据集也发现有免费构建的历史快照，但 README 声明的行业覆盖是月度行业快照，未声明每日总/流通市值；不能单独满足每日行业和市值 PIT 要求，且需先核实许可和可复现性，暂不作为生产源。
 
