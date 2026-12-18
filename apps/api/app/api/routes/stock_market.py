@@ -125,18 +125,47 @@ def stock_chart(
         }
 
     rows = list(reversed(uow.daily_bars.recent(symbol, provider, limit=1200)))
-    bars = [
-        {
-            "time": row.trade_date.isoformat(),
-            "open": float(row.open), "high": float(row.high),
-            "low": float(row.low), "close": float(row.close),
-            "volume": float(row.volume or 0), "amount": float(row.amount or 0),
-        }
-        for row in rows
-    ]
+    source = provider
+    upstream_error = ""
+    if not rows and provider != "mock":
+        adapter = AkshareMarketDataAdapter()
+        try:
+            fetched = adapter.fetch_daily_bars(
+                symbol, trading_day() - timedelta(days=1800), trading_day()
+            )
+            rows = sorted(fetched, key=lambda row: row["trade_date"])[-1200:]
+            source = adapter.upstream_usage.get("daily", "AkShare")
+        except Exception as exc:
+            upstream_error = str(exc)
+    if rows and isinstance(rows[0], dict):
+        bars = [
+            {
+                "time": row["trade_date"].isoformat(),
+                "open": float(row["open"]), "high": float(row["high"]),
+                "low": float(row["low"]), "close": float(row["close"]),
+                "volume": float(row.get("volume") or 0), "amount": float(row.get("amount") or 0),
+            }
+            for row in rows
+        ]
+    else:
+        bars = [
+            {
+                "time": row.trade_date.isoformat(),
+                "open": float(row.open), "high": float(row.high),
+                "low": float(row.low), "close": float(row.close),
+                "volume": float(row.volume or 0), "amount": float(row.amount or 0),
+            }
+            for row in rows
+        ]
+    notice = (
+        "已从本地行情库读取日线数据。"
+        if rows and source == provider
+        else "已从上游获取日线数据；月K由日线聚合生成。"
+        if rows
+        else f"暂未取得该标的日线数据。{upstream_error or '请检查行情数据源或在数据中心同步日线。'}"
+    )
     return {
         "symbol": symbol, "name": name, "period": period, "adjust": "none",
-        "bars": bars, "count": len(bars), "provider": provider,
-        "available": bool(bars),
-        "notice": "" if bars else "本地尚无该标的日线数据。请先在数据中心同步日线行情。",
+        "bars": bars, "count": len(bars), "provider": source,
+        "available": bool(bars), "notice": notice,
     }
