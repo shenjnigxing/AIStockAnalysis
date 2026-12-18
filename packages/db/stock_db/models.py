@@ -227,6 +227,30 @@ class StrategyDefinition(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class SecurityPITSnapshot(Base):
+    """Append-only point-in-time security classification and market-cap snapshot."""
+
+    __tablename__ = "security_pit_snapshots"
+    __table_args__ = (
+        UniqueConstraint("symbol", "trade_date", name="uq_security_pit_symbol_date"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    symbol: Mapped[str] = mapped_column(String(16), index=True)
+    trade_date: Mapped[date] = mapped_column(Date, index=True)
+    security_name: Mapped[str] = mapped_column(String(128), default="")
+    is_st: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    industry_standard: Mapped[str] = mapped_column(String(64), default="")
+    industry_code: Mapped[str] = mapped_column(String(64), default="")
+    industry_name: Mapped[str] = mapped_column(String(128), default="")
+    total_market_cap: Mapped[float | None] = mapped_column(Float, nullable=True)
+    float_market_cap: Mapped[float | None] = mapped_column(Float, nullable=True)
+    source_as_of_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    source_provider: Mapped[str] = mapped_column(String(32), default="unknown", server_default="unknown", nullable=False)
+    upstream_provider: Mapped[str] = mapped_column(String(32), default="unknown", server_default="unknown", nullable=False)
+    ingested_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class StrategyParamVersion(Base):
     __tablename__ = "strategy_param_versions"
 
