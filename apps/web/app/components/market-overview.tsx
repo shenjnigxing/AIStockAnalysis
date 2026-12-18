@@ -1,4 +1,4 @@
-type Quote = { name: string; price: number; change_pct: number; time?: string };
+type Quote = { name: string; price: number; change_pct: number; time?: string; unit?: string };
 export type MarketOverview = {
   captured_at?: string;
   provider?: string;
@@ -15,8 +15,8 @@ function amountText(value: number | null | undefined): string {
 function QuoteRows({ items }: { items: Quote[] }) {
   return <div className="marketQuoteList">{items.map((item) => (
     <div className="marketQuoteRow" key={item.name}>
-      <strong>{item.name}</strong>
-      <span>{item.price.toLocaleString("zh-CN", { maximumFractionDigits: 3 })}</span>
+      <strong>{item.name}{item.time ? <small className="marketQuoteTime">{item.time}</small> : null}</strong>
+      <span>{item.price.toLocaleString("zh-CN", { maximumFractionDigits: 3 })}{item.unit ? " " + item.unit : ""}</span>
       <b className={item.change_pct > 0 ? "marketUp" : item.change_pct < 0 ? "marketDown" : ""}>
         {item.change_pct > 0 ? "+" : ""}{item.change_pct.toFixed(2)}%
       </b>
