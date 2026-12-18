@@ -179,10 +179,10 @@ class DataSyncService:
                         detail=f"range={start.isoformat()}..{end.isoformat()}",
                     )
 
-                source_provider = self.adapter.upstream_usage.get(
+                upstream_provider = self.adapter.upstream_usage.get(
                     "daily", self.adapter.provider_name
                 )
-                upstream_by_symbol[symbol] = source_provider
+                upstream_by_symbol[symbol] = upstream_provider
                 rows = []
                 for row in fetched:
                     if not _validate_ohlc_row(row):
@@ -192,7 +192,7 @@ class DataSyncService:
                             detail=f"date={row['trade_date']}",
                         )
                         continue
-                    rows.append({**row, "source_provider": source_provider})
+                    rows.append({**row, "source_provider": self.adapter.provider_name, "upstream_provider": upstream_provider})
 
                 total_rows += self.uow.daily_bars.upsert(rows)
                 checkpoint.checkpoint_value = end.isoformat()
@@ -203,8 +203,9 @@ class DataSyncService:
                 "rows": total_rows,
                 "symbols": len(target_symbols),
                 "failed_symbols": failed,
-                "source_provider": providers[0] if len(providers) == 1 else ("mixed" if providers else self.adapter.provider_name),
-                "source_providers": providers,
+                "source_provider": self.adapter.provider_name,
+                "upstream_provider": providers[0] if len(providers) == 1 else ("mixed" if providers else self.adapter.provider_name),
+                "upstream_providers": providers,
                 "upstream_by_symbol": upstream_by_symbol,
             }
 
@@ -236,11 +237,18 @@ class DataSyncService:
                 fetched = self.adapter.fetch_minute_bars(
                     symbol=symbol, start_time=start, end_time=end
                 )
-                source_provider = self.adapter.upstream_usage.get(
+                upstream_provider = self.adapter.upstream_usage.get(
                     "minute", self.adapter.provider_name
                 )
-                upstream_by_symbol[symbol] = source_provider
-                rows = [{**row, "source_provider": source_provider} for row in fetched]
+                upstream_by_symbol[symbol] = upstream_provider
+                rows = [
+                    {
+                        **row,
+                        "source_provider": self.adapter.provider_name,
+                        "upstream_provider": upstream_provider,
+                    }
+                    for row in fetched
+                ]
                 total_rows += self.uow.minute_bars.upsert(rows)
                 checkpoint.checkpoint_value = end.isoformat()
                 self.uow.commit()
@@ -248,8 +256,9 @@ class DataSyncService:
             return {
                 "rows": total_rows,
                 "symbols": len(target_symbols),
-                "source_provider": providers[0] if len(providers) == 1 else ("mixed" if providers else self.adapter.provider_name),
-                "source_providers": providers,
+                "source_provider": self.adapter.provider_name,
+                "upstream_provider": providers[0] if len(providers) == 1 else ("mixed" if providers else self.adapter.provider_name),
+                "upstream_providers": providers,
                 "upstream_by_symbol": upstream_by_symbol,
             }
 
@@ -269,11 +278,15 @@ class DataSyncService:
             else:
                 target_symbols = self._target_symbols(symbols)
             fetched = self.adapter.fetch_realtime_quotes(target_symbols)
-            source_provider = self.adapter.upstream_usage.get(
+            upstream_provider = self.adapter.upstream_usage.get(
                 "realtime", self.adapter.provider_name
             )
             rows = [
-                {**row, "source_provider": source_provider}
+                {
+                    **row,
+                    "source_provider": self.adapter.provider_name,
+                    "upstream_provider": upstream_provider,
+                }
                 for row in fetched
             ]
             written = self.uow.realtime_quotes.upsert(rows)
@@ -284,8 +297,9 @@ class DataSyncService:
                 "rows": written,
                 "symbols": len(target_symbols),
                 "scope": "market" if all_market and not symbols else "symbols",
-                "source_provider": source_provider,
-                "source_providers": [source_provider] if written else [],
+                "source_provider": self.adapter.provider_name,
+                "upstream_provider": upstream_provider,
+                "upstream_providers": [upstream_provider] if written else [],
             }
 
         return self._run_job("realtime", {"symbols": symbols, "all_market": all_market}, runner)
