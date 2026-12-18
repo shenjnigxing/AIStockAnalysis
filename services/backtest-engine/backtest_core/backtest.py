@@ -477,6 +477,7 @@ class BacktestService:
                     bars=bars,
                     index=index,
                     market_state=strategy_market_state,
+                    parameters=payload.get("strategy_params") or {},
                 )
                 entry_signal = bool(signal.hit)
             signal_buy = quantity == 0 and entry_signal
