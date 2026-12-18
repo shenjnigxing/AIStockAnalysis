@@ -21,6 +21,7 @@ def _metrics():
         "win_rate": 0.55,
         "pnl_ratio": 1.4,
         "benchmark_return": 0.06,
+        "execution_constraints_verified": True,
         "cost_assumptions": {
             "commission": 0.0003,
             "stamp_tax": 0.0005,
@@ -56,6 +57,12 @@ def _valid_report():
             "parameter_trials_before_holdout": 3, "metrics": _metrics(),
         },
         "parameter_search_trials": 12,
+        "provenance": {
+            "source_snapshot_sha256": "a" * 64,
+            "code_commit_sha": "b" * 40,
+            "strategy_version": "ma5-ma20-v1",
+            "cost_model_version": "cost-v3",
+        },
         "holdout_used_for_parameter_selection": False,
         "promotion_eligible": True,
     }
@@ -175,3 +182,17 @@ def test_validation_report_rejects_insufficient_train_test_or_holdout_samples():
     report = _valid_report()
     report["final_holdout"]["bars"] = 100
     assert "holdout 样本不足126根" in validation_report_issue(report)
+
+
+def test_promotion_rejects_missing_provenance_or_unverified_execution():
+    report = _valid_report()
+    del report["provenance"]["source_snapshot_sha256"]
+    assert "行情快照 SHA-256" in validation_report_issue(report)
+
+    report = _valid_report()
+    report["folds"][1]["metrics"]["execution_constraints_verified"] = False
+    assert "执行限制证据不完整" in validation_report_issue(report)
+
+    report = _valid_report()
+    report["provenance"]["code_commit_sha"] = "unknown"
+    assert "代码提交 SHA" in validation_report_issue(report)
