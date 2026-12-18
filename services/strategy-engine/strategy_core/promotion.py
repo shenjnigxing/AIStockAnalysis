@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from math import isfinite
 from typing import Any, Mapping
 
@@ -52,9 +53,36 @@ def validation_report_issue(report: Mapping[str, Any]) -> str | None:
         return "参数搜索试验次数缺失或无效"
     if report.get("promotion_eligible") is not True:
         return "Walk-forward / holdout 未达到晋级条件"
+    fold_trial_total = 0
+    previous_test_end = None
+    first_train_start = None
     for index, fold in enumerate(folds, start=1):
         if not isinstance(fold, Mapping):
             return f"第{index}折报告无效"
+        try:
+            train_start = date.fromisoformat(str(fold["train_start"]))
+            train_end = date.fromisoformat(str(fold["train_end"]))
+            test_start = date.fromisoformat(str(fold["test_start"]))
+            test_end = date.fromisoformat(str(fold["test_end"]))
+        except (KeyError, TypeError, ValueError):
+            return f"第{index}折缺少有效训练/测试日期"
+        if not train_start <= train_end < test_start <= test_end:
+            return f"第{index}折训练区间与测试区间重叠或顺序错误"
+        if first_train_start is None:
+            first_train_start = train_start
+        elif train_start != first_train_start:
+            return "Walk-forward 训练窗口不是 expanding-window 结构"
+        if previous_test_end is not None:
+            if test_start <= previous_test_end:
+                return "Walk-forward 样本外测试区间重叠"
+            if train_end < previous_test_end:
+                return "Walk-forward 后续训练窗口未包含此前测试区间"
+        previous_test_end = test_end
+        for field in ("train_bars", "test_bars", "parameter_trials"):
+            value = fold.get(field)
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                return f"第{index}折 {field} 缺失或无效"
+        fold_trial_total += fold["parameter_trials"]
         issue = _metrics_issue(fold.get("metrics"), f"第{index}折样本外")
         if issue:
             return issue
@@ -66,6 +94,18 @@ def validation_report_issue(report: Mapping[str, Any]) -> str | None:
         or holdout["bars"] <= 0
     ):
         return "最终 holdout 样本缺失"
+    try:
+        holdout_start = date.fromisoformat(str(holdout["start"]))
+        holdout_end = date.fromisoformat(str(holdout["end"]))
+    except (KeyError, TypeError, ValueError):
+        return "最终 holdout 缺少有效起止日期"
+    if previous_test_end is None or holdout_start <= previous_test_end or holdout_end < holdout_start:
+        return "最终 holdout 与 Walk-forward 测试区间重叠或顺序错误"
+    final_trials = holdout.get("parameter_trials_before_holdout")
+    if isinstance(final_trials, bool) or not isinstance(final_trials, int) or final_trials <= 0:
+        return "最终 holdout 参数选择试验次数缺失或无效"
+    if trials != fold_trial_total + final_trials:
+        return "参数搜索试验总数与各折/最终参数搜索记录不一致"
     return _metrics_issue(holdout.get("metrics"), "最终 holdout 样本外")
 
 
