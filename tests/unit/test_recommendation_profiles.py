@@ -93,3 +93,15 @@ def test_daily_history_rejects_stale_or_invalid_ohlc():
         for index in range(20)
     ]
     assert daily_history_quality_issue(invalid, today=today) == "日线OHLC区间关系异常"
+
+
+def test_daily_history_quality_accepts_serialized_bar_dicts():
+    today = date(2026, 12, 18)
+    bars = [
+        {
+            "trade_date": (today - timedelta(days=30 - index)).isoformat(),
+            "open": 10.0, "high": 11.0, "low": 9.0, "close": 10.5,
+        }
+        for index in range(20)
+    ]
+    assert daily_history_quality_issue(bars, today=today) is None
