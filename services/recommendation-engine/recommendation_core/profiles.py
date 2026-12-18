@@ -14,6 +14,7 @@ from stock_common.json_utils import loads_json_list
 from stock_config.settings import settings
 from stock_db.repositories.unit_of_work import UnitOfWork
 from strategy_core.strategy_engine import StrategyRegistry
+from recommendation_core.data_quality import daily_history_quality_issue, quote_quality_issue
 
 
 PROFILE_SPECS: tuple[dict[str, Any], ...] = (
@@ -155,7 +156,12 @@ class RecommendationProfileService:
                 unique[candidate.symbol] = candidate
         symbols = list(unique)
         quotes = self.uow.realtime_quotes.latest_by_symbol(symbols, self.provider)
-        symbols = [symbol for symbol in symbols if symbol in quotes]
+        quote_rejections = {
+            symbol: issue
+            for symbol in symbols if symbol in quotes
+            if (issue := quote_quality_issue(quotes[symbol])) is not None
+        }
+        symbols = [symbol for symbol in symbols if symbol in quotes and symbol not in quote_rejections]
         names = self.uow.stock_master.names_by_symbols(symbols)
         # Exclude explicitly tagged ST / *ST names. Sector and market-cap fields
         # are not present in StockMaster yet, so those preferences are disclosed
@@ -170,7 +176,9 @@ class RecommendationProfileService:
         for symbol in symbols:
             quote = quotes[symbol]
             bars = list(reversed(self.uow.daily_bars.recent(symbol, self.provider, limit=60)))
-            closes = [float(bar.close or 0.0) for bar in bars if float(bar.close or 0.0) > 0]
+            if daily_history_quality_issue(bars):
+                continue
+            closes = [float(bar.close) for bar in bars]
             if not closes:
                 continue
             context = {
@@ -267,10 +275,8 @@ class RecommendationProfileService:
                 reasons.extend(surge_notes[:2])
                 if not hit_signals:
                     reasons.append("当前没有命中该方案的核心战法，仅保留观察评分")
-                data_quality = "complete" if len(closes) >= 20 else "limited"
+                data_quality = "complete"
                 confidence = min(0.95, 0.35 + len(closes) / 100.0 + len(hit_signals) * 0.06)
-                if data_quality == "limited":
-                    confidence = min(confidence, 0.5)
                 scored.append({
                     "symbol": symbol, "name": names.get(symbol, ""),
                     "price": round(float(quote.price or 0.0), 3),
@@ -306,6 +312,7 @@ class RecommendationProfileService:
             "provider": self.provider,
             "screener_run_id": screener_run.id,
             "candidate_count": len(symbols),
+            "excluded_data_quality_count": len(quote_rejections),
             "profiles": profiles,
             "notice": "各方案独立评分，不代表历史收益或未来收益。已排除名称以 ST / *ST 开头的证券；当前证券主数据缺少行业分类与总/流通市值字段，科技行业属性及30–300亿元市值偏好暂不能可靠过滤。事件驱动和行业轮动在真实数据源接入前不会生成推荐。",
         }
