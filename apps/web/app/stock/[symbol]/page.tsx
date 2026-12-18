@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { AutoRefresh } from "../../components/auto-refresh";
+import { StockChart } from "../../components/stock-chart";
 import { PageStateBanner } from "../../components/page-state-banner";
 import { fetchRecommendationBySymbol } from "../../../lib/api";
 import { resolvePageState } from "../../../lib/view-state";
@@ -20,6 +21,18 @@ const actionLabels: Record<string, string> = {
   research: "进一步研究",
   avoid: "暂不考虑"
 };
+
+function riskTagLabel(tag: string): string {
+  const labels: Record<string, string> = {
+    leader_volatility: "龙头股波动较大", weak_volume: "成交量偏弱，量能不足",
+    high_daily_range: "日内振幅偏高", low_turnover: "成交额偏低，流动性需留意",
+    short_term_overheat: "短期涨幅过快", high_ma_deviation: "偏离20日均线较远"
+  };
+  if (labels[tag]) return labels[tag];
+  const volatility = tag.match(/^volatility[_:](\\d+(?:\\.\\d+)?)$/);
+  if (volatility) return `波动率指标偏高（${volatility[1]}）`;
+  return tag.replaceAll("_", " ");
+}
 
 function asList(value: unknown): string[] {
   return Array.isArray(value) ? value.map((item) => String(item)) : [];
@@ -41,7 +54,7 @@ export default async function StockDetailPage({ params }: { params: { symbol: st
 
   return (
     <main className="container">
-      <h1>个股详情：{symbol}</h1>
+      <h1>个股详情：{item?.name || symbol} <small className="stockDetailSymbol">{symbol}</small></h1>
       <AutoRefresh intervalSeconds={20} />
       <PageStateBanner
         state={pageState}
@@ -92,7 +105,7 @@ export default async function StockDetailPage({ params }: { params: { symbol: st
 
       <div className="card">
         <h2>风险标签</h2>
-        <p>{riskTags.length ? riskTags.join("、") : "暂无风险标签"}</p>
+        <p>{riskTags.length ? riskTags.map(riskTagLabel).join("、") : "暂无风险标签"}</p>
       </div>
 
       <div className="card">
