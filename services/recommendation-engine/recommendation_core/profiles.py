@@ -173,10 +173,13 @@ class RecommendationProfileService:
             if key in enabled
         })
         prepared: dict[str, dict[str, Any]] = {}
+        history_rejections: dict[str, str] = {}
         for symbol in symbols:
             quote = quotes[symbol]
             bars = list(reversed(self.uow.daily_bars.recent(symbol, self.provider, limit=60)))
-            if daily_history_quality_issue(bars):
+            history_issue = daily_history_quality_issue(bars)
+            if history_issue:
+                history_rejections[symbol] = history_issue
                 continue
             closes = [float(bar.close) for bar in bars]
             if not closes:
@@ -311,8 +314,8 @@ class RecommendationProfileService:
             "market_state": market_state,
             "provider": self.provider,
             "screener_run_id": screener_run.id,
-            "candidate_count": len(symbols),
-            "excluded_data_quality_count": len(quote_rejections),
+            "candidate_count": len(prepared),
+            "excluded_data_quality_count": len(quote_rejections) + len(history_rejections),
             "profiles": profiles,
             "notice": "各方案独立评分，不代表历史收益或未来收益。已排除名称以 ST / *ST 开头的证券；当前证券主数据缺少行业分类与总/流通市值字段，科技行业属性及30–300亿元市值偏好暂不能可靠过滤。事件驱动和行业轮动在真实数据源接入前不会生成推荐。",
         }
