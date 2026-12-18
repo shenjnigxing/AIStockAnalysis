@@ -174,7 +174,7 @@ export function StockChart({ symbol }: { symbol: string }) {
   if (showRSI) { panelPositions.push({ key: "rsi", title: "RSI", top: panelCursor, bottom: panelCursor + 100 }); panelCursor += 116; }
   if (showKDJ) { panelPositions.push({ key: "kdj", title: "KDJ", top: panelCursor, bottom: panelCursor + 100 }); panelCursor += 116; }
   const svgHeight = panelCursor + 35;
-  const visibleCrosshairX = activeIndex === null ? null : x(activeIndex - range.start);
+  const visibleCrosshairX = crosshairIndex !== null && crosshairIndex >= range.start && crosshairIndex < range.end ? x(crosshairIndex - range.start) : null;
 
   function handlePointerMove(event: React.PointerEvent<HTMLDivElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -267,7 +267,7 @@ export function StockChart({ symbol }: { symbol: string }) {
           <button className={showKDJ ? "selected" : ""} onClick={() => setShowKDJ(v => !v)}>KDJ</button>
         </div>
         <div className="stockChartActions">
-          <button onClick={() => { setVisibleCount(Math.min(100, bars.length || 100)); setStartIndex(Math.max(0, bars.length - Math.min(100, bars.length || 100))); }}>复位视图</button>
+          <button onClick={() => { setVisibleCount(Math.min(100, bars.length || 100)); setStartIndex(Math.max(0, bars.length - Math.min(100, bars.length || 100))); setCrosshairIndex(null); setCrosshairY(null); }}>复位视图</button>
           <button className={settingsOpen ? "selected" : ""} onClick={() => setSettingsOpen(v => !v)}>指标参数</button>
         </div>
       </div>
