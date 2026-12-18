@@ -232,6 +232,35 @@ MIGRATIONS: tuple[Migration, ...] = (
             "ALTER TABLE event_feeds ADD COLUMN source_url VARCHAR(1024) NOT NULL DEFAULT ''",
         ),
     ),
+    Migration(
+        16,
+        "add_point_in_time_market_state_snapshots",
+        (
+            """
+            CREATE TABLE IF NOT EXISTS market_state_snapshots (
+                id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                trade_date DATE NOT NULL,
+                market_state VARCHAR(16) NOT NULL,
+                benchmark_symbol VARCHAR(16) NOT NULL,
+                index_return_pct FLOAT NOT NULL,
+                advances INTEGER NOT NULL,
+                declines INTEGER NOT NULL,
+                unchanged INTEGER NOT NULL,
+                total_amount FLOAT NOT NULL,
+                volatility_pct FLOAT NOT NULL,
+                source_as_of_at DATETIME NOT NULL,
+                published_at DATETIME NOT NULL,
+                source_provider VARCHAR(32) NOT NULL DEFAULT 'unknown',
+                upstream_provider VARCHAR(32) NOT NULL DEFAULT 'unknown',
+                evidence_sha256 VARCHAR(64) NOT NULL,
+                ingested_at DATETIME NOT NULL,
+                CONSTRAINT uq_market_state_trade_date UNIQUE (trade_date)
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS ix_market_state_snapshots_trade_date ON market_state_snapshots (trade_date)",
+            "CREATE INDEX IF NOT EXISTS ix_market_state_snapshots_published_at ON market_state_snapshots (published_at)",
+        ),
+    ),
 )
 
 LATEST_VERSION = max(item.version for item in MIGRATIONS)
