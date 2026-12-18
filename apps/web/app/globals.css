@@ -1829,3 +1829,30 @@ button, .actionButton, .primaryLink {
   .stockTerminalToolbar { align-items:flex-start; }
   .stockTerminalViewport svg { min-height:260px; }
 }
+
+
+/* Home market overview */
+.marketOverviewSection { margin: 34px 0 42px; }
+.marketOverviewGrid { display: grid; grid-template-columns: 1.12fr 1fr 1fr; gap: 16px; }
+.marketOverviewCard { min-width: 0; padding: 22px; border: 1px solid var(--line, #e5e7eb); border-radius: 16px; background: var(--surface, #fff); box-shadow: 0 8px 28px rgba(20, 32, 48, .045); }
+.marketOverviewCardHeading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 22px; }
+.marketOverviewCardHeading h3 { margin: 5px 0 0; font-size: 17px; letter-spacing: -.02em; }
+.marketOverviewKicker { color: var(--muted, #84909e); font-size: 10px; font-weight: 750; letter-spacing: .13em; }
+.marketOverviewSource { max-width: 48%; color: var(--muted, #84909e); font-size: 10px; text-align: right; line-height: 1.5; }
+.marketBreadthNumbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.marketBreadthNumbers div { display: flex; flex-direction: column; gap: 7px; }
+.marketBreadthNumbers strong { font-size: clamp(23px, 2.4vw, 31px); font-weight: 720; font-variant-numeric: tabular-nums; letter-spacing: -.04em; }
+.marketBreadthNumbers span { color: var(--muted, #84909e); font-size: 12px; }
+.marketUp { color: #d84c4c !important; }
+.marketDown { color: #15966d !important; }
+.marketOverviewFoot { display: flex; justify-content: space-between; gap: 10px; margin-top: 23px; padding-top: 15px; border-top: 1px solid var(--line, #edf0f2); color: var(--muted, #84909e); font-size: 12px; }
+.marketQuoteList { display: flex; flex-direction: column; gap: 0; }
+.marketQuoteRow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 13px; padding: 10px 0; border-bottom: 1px solid var(--line, #edf0f2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.marketQuoteRow:last-child { border-bottom: 0; }
+.marketQuoteRow strong { font-weight: 600; }
+.marketQuoteRow span { color: var(--muted, #647080); text-align: right; }
+.marketQuoteRow b { min-width: 65px; text-align: right; font-weight: 650; }
+.marketOverviewUnavailable { min-height: 88px; display: flex; align-items: center; margin: 0; color: var(--muted, #84909e); font-size: 13px; line-height: 1.75; }
+.marketOverviewDisclaimer { margin: 12px 2px 0; color: var(--muted, #929ba6); font-size: 11px; line-height: 1.6; }
+@media (max-width: 1050px) { .marketOverviewGrid { grid-template-columns: 1fr 1fr; } .marketBreadthCard { grid-column: span 2; } }
+@media (max-width: 680px) { .marketOverviewGrid { grid-template-columns: 1fr; } .marketBreadthCard { grid-column: auto; } .marketOverviewCard { padding: 18px; } .marketOverviewFoot { flex-direction: column; } }
