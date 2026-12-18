@@ -219,19 +219,6 @@ class BacktestService:
         # daily_bars cannot change the inputs used by this run.
         bars = _bars_from_snapshot(snapshot.bars_json, snapshot.snapshot_sha256)
 
-        job = BacktestJob(
-            name=name,
-            job_type=payload.get("type", "strategy"),
-            params_json=dumps_json(payload),
-            data_snapshot_id=snapshot.id,
-            data_snapshot_sha256=snapshot.snapshot_sha256,
-            code_commit_sha=settings.build_commit_sha,
-            strategy_version=STRATEGY_VERSION,
-            cost_model_version=COST_MODEL_VERSION,
-        )
-        self.uow.session.add(job)
-        self.uow.flush()
-
         init_cash = float(payload.get("initial_cash", 1_000_000))
         commission_rate = float(payload.get("commission", 0.0003))
         stamp_tax_rate = float(payload.get("stamp_tax", 0.001))
@@ -241,6 +228,36 @@ class BacktestService:
         position_limit = _clip(float(payload.get("position_limit", 0.3)), 0.05, 1.0)
         stop_loss = _clip(float(payload.get("stop_loss", 0.06)), 0.01, 0.5)
         take_profit = _clip(float(payload.get("take_profit", 0.14)), 0.01, 1.0)
+        if not 0 <= market_impact_bps <= 100:
+            raise ConflictError("市场冲击成本必须在 0 到 100 个基点之间。")
+        if not 0 < max_participation_rate <= 0.3:
+            raise ConflictError("最大成交量参与率必须大于 0 且不超过 30%。")
+
+        effective_params = {
+            **payload,
+            "initial_cash": init_cash,
+            "commission": commission_rate,
+            "stamp_tax": stamp_tax_rate,
+            "slippage": slippage_rate,
+            "market_impact_bps": market_impact_bps,
+            "max_participation_rate": max_participation_rate,
+            "position_limit": position_limit,
+            "stop_loss": stop_loss,
+            "take_profit": take_profit,
+        }
+
+        job = BacktestJob(
+            name=name,
+            job_type=payload.get("type", "strategy"),
+            params_json=dumps_json(effective_params),
+            data_snapshot_id=snapshot.id,
+            data_snapshot_sha256=snapshot.snapshot_sha256,
+            code_commit_sha=settings.build_commit_sha,
+            strategy_version=STRATEGY_VERSION,
+            cost_model_version=COST_MODEL_VERSION,
+        )
+        self.uow.session.add(job)
+        self.uow.flush()
 
         cash = init_cash
         quantity = 0
