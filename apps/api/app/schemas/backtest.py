@@ -16,6 +16,8 @@ class BacktestRunRequest(BaseModel):
     commission: float = Field(default=0.0003, ge=0, le=0.01)
     stamp_tax: float = Field(default=0.001, ge=0, le=0.01)
     slippage: float = Field(default=0.0008, ge=0, le=0.05)
+    market_impact_bps: float = Field(default=5.0, ge=0, le=100)
+    max_participation_rate: float = Field(default=0.1, gt=0, le=0.3)
     stop_loss: float = Field(default=0.06, gt=0, le=0.5)
     take_profit: float = Field(default=0.14, gt=0, le=1.0)
 
