@@ -33,7 +33,9 @@ MIN_BARS = 756
 #: Bump these values whenever their calculation or execution semantics change.
 NORMALIZATION_VERSION = "daily-bars-v1"
 STRATEGY_VERSION = "ma5-ma20-momentum-stop-v1"
-COST_MODEL_VERSION = "cn-a-share-commission-stamp-slippage-impact-v2"
+COST_MODEL_VERSION = "cn-a-share-cost-v3-date-aware-stamp-and-impact"
+DEFAULT_STAMP_TAX_RATE = 0.0005
+STAMP_TAX_EFFECTIVE_DATE = date(2023, 8, 28)
 
 #: Trading days per year, used for the annualised metrics.
 TRADING_DAYS_PER_YEAR = 252
@@ -221,7 +223,15 @@ class BacktestService:
 
         init_cash = float(payload.get("initial_cash", 1_000_000))
         commission_rate = float(payload.get("commission", 0.0003))
-        stamp_tax_rate = float(payload.get("stamp_tax", 0.001))
+        stamp_tax_override = payload.get("stamp_tax")
+        if stamp_tax_override is None and bars[0].trade_date < STAMP_TAX_EFFECTIVE_DATE:
+            raise ConflictError(
+                "所选回测区间早于 2023-08-28；默认印花税规则不适用于该历史区间。"
+                "请在回测参数中显式指定 stamp_tax，避免将当前税率套用于历史交易。"
+            )
+        stamp_tax_rate = (
+            float(stamp_tax_override) if stamp_tax_override is not None else DEFAULT_STAMP_TAX_RATE
+        )
         slippage_rate = float(payload.get("slippage", 0.0008))
         market_impact_bps = float(payload.get("market_impact_bps", 5.0))
         max_participation_rate = float(payload.get("max_participation_rate", 0.1))
@@ -238,6 +248,7 @@ class BacktestService:
             "initial_cash": init_cash,
             "commission": commission_rate,
             "stamp_tax": stamp_tax_rate,
+            "stamp_tax_mode": "user_override" if stamp_tax_override is not None else "date_effective_default",
             "slippage": slippage_rate,
             "market_impact_bps": market_impact_bps,
             "max_participation_rate": max_participation_rate,
