@@ -228,7 +228,10 @@ class ResearchPipelineService:
             {
                 "job_id": job.id,
                 "rows": payload.get("rows", 0),
-                "upstream": self.sync.adapter.upstream_usage.get("master", ""),
+                "upstream": payload.get(
+                    "upstream_provider",
+                    self.sync.adapter.upstream_usage.get("master", ""),
+                ),
             },
         )
 
@@ -254,7 +257,10 @@ class ResearchPipelineService:
             {
                 "job_id": job.id,
                 "rows": payload.get("rows", 0),
-                "upstream": self.sync.adapter.upstream_usage.get("realtime", ""),
+                "upstream": payload.get(
+                    "upstream_provider",
+                    self.sync.adapter.upstream_usage.get("realtime", ""),
+                ),
             },
         )
 
@@ -289,9 +295,13 @@ class ResearchPipelineService:
         end = trading_day()
         start = end - timedelta(days=self.lookback_days)
         job = self.sync.sync_daily(symbols=list(self.universe), start_date=start, end_date=end)
-        if job.status != "completed":
+        if job.status not in {"completed", "partial"}:
             raise PipelineStepError(job.error_message or "日线行情同步失败")
         payload = json.loads(job.result_json or "{}")
+        if int(payload.get("rows", 0)) <= 0:
+            raise PipelineStepError(
+                job.error_message or "日线行情没有成功写入任何记录"
+            )
         failed = list(payload.get("failed_symbols") or [])
         detail = (
             f"同步日线 {payload.get('rows', 0)} 行，覆盖 {payload.get('symbols', 0)} 只证券"
@@ -305,7 +315,11 @@ class ResearchPipelineService:
                 "rows": payload.get("rows", 0),
                 "symbols": payload.get("symbols", 0),
                 "failed_symbols": failed,
-                "upstream": self.sync.adapter.upstream_usage.get("daily", ""),
+                "upstream": payload.get(
+                    "upstream_provider",
+                    self.sync.adapter.upstream_usage.get("daily", ""),
+                ),
+                "upstream_providers": payload.get("upstream_providers", []),
             },
         )
 
