@@ -1104,6 +1104,100 @@ h1 { color: #1a3042; font-size: 28px; font-weight: 680; letter-spacing: -.7px; }
   font-size: 10px;
   white-space: nowrap;
 }
+.recommendationStockCell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 150px;
+}
+.recommendationStockLink {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  color: #234d75;
+  text-decoration: none;
+  border-radius: 5px;
+}
+.recommendationStockLink:hover strong,
+.recommendationStockLink:focus-visible strong {
+  color: #8c1d2f;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.recommendationStockLink strong {
+  color: #263f55;
+  font-size: 12px;
+  font-weight: 650;
+}
+.recommendationStockLink small {
+  color: #87939d;
+  font-size: 10px;
+  letter-spacing: .25px;
+}
+.recommendationReasonTooltip {
+  display: none;
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 9px);
+  left: 0;
+  width: min(340px, calc(100vw - 48px));
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 14px 16px;
+  border: 1px solid #dce4ed;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgba(25, 45, 68, .18);
+  color: #526577;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.65;
+  font-size: 11px;
+}
+.recommendationStockCell:hover,
+.recommendationStockCell:focus-within {
+  z-index: 31;
+}
+.recommendationStockCell:hover .recommendationReasonTooltip,
+.recommendationStockCell:focus-within .recommendationReasonTooltip {
+  display: block;
+}
+.recommendationReasonTitle {
+  display: block;
+  margin-bottom: 7px;
+  color: #263f55;
+  font-size: 12px;
+}
+.recommendationReasonTooltip p {
+  margin: 6px 0 0;
+  color: #526577;
+  line-height: 1.7;
+}
+.recommendationReasonTooltip ul {
+  margin: 0;
+  padding-left: 17px;
+}
+.recommendationReasonTooltip li + li {
+  margin-top: 3px;
+}
+.recommendationReasonGroup {
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid #edf1f5;
+}
+.recommendationReasonGroup > span {
+  display: block;
+  margin-bottom: 4px;
+  color: #8a600a;
+  font-weight: 650;
+}
+@media (max-width: 700px) {
+  .recommendationReasonTooltip {
+    left: -8px;
+    width: min(300px, calc(100vw - 36px));
+  }
+}
 .paperOrderAction { min-width: 64px; }
 .paperOrderAction .actionPanel {
   display: flex;
