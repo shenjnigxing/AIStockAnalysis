@@ -1793,3 +1793,39 @@ button, .actionButton, .primaryLink {
 .stockChartFootnote { margin:12px 0 0; color:#98a2aa; font-size:10px; line-height:1.65; }
 @media(max-width:800px) { .stockTechnicalMetrics { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 @media(max-width:480px) { .stockTechnicalMetrics { grid-template-columns:repeat(2,minmax(0,1fr)); } .stockChartToolbar { align-items:flex-start; flex-direction:column; } }
+
+
+/* Professional multi-panel stock terminal */
+.stockTerminal { overflow: hidden; }
+.stockTerminalToolbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin:15px 0 9px; }
+.stockTerminalTools { padding-bottom:11px; border-bottom:1px solid #edf1f4; }
+.stockAdjustTabs button:disabled { opacity:.38; cursor:not-allowed; }
+.stockChartActions { display:flex; flex-wrap:wrap; gap:6px; }
+.stockChartActions button { padding:7px 11px; border:1px solid #e2e8ed; border-radius:7px; background:#fff; color:#647585; font-size:11px; cursor:pointer; }
+.stockChartActions button.selected { color:#146b5d; border-color:#b8d9d0; background:#edf7f3; }
+.stockIndicatorSettings { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; padding:14px; margin:10px 0; border:1px solid #e6ebf0; border-radius:9px; background:#f8fafb; }
+.stockIndicatorSettings > div { display:flex; flex-wrap:wrap; align-content:flex-start; gap:8px; min-width:0; }
+.stockIndicatorSettings > div > strong { width:100%; color:#42596b; font-size:11px; }
+.stockIndicatorSettings label { display:grid; gap:4px; color:#82909b; font-size:10px; }
+.stockIndicatorSettings input { width:70px; min-width:0; padding:6px 7px; border:1px solid #dce4eb; border-radius:6px; background:#fff; color:#344b5d; font-size:11px; }
+.stockSettingsReset { align-self:end; justify-self:start; padding:6px 9px; border:1px solid #e1e7ec; border-radius:6px; background:#fff; color:#71818e; font-size:10px; cursor:pointer; }
+.stockOhlcStrip { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; padding:10px 2px 6px; color:#83909b; font-size:10px; font-variant-numeric:tabular-nums; }
+.stockOhlcStrip > span:first-child { color:#435b6e; font-weight:700; }
+.stockOhlcStrip b { color:#43596b; font-weight:650; }
+.stockOhlcStrip .stockUpText { color:#c65353; }
+.stockOhlcStrip .stockDownText { color:#16866e; }
+.stockTerminalViewport { width:100%; overflow:hidden; touch-action:pan-y; cursor:crosshair; user-select:none; }
+.stockTerminalViewport:active { cursor:grabbing; }
+.stockTerminalViewport svg { display:block; width:100%; height:auto; min-height:360px; }
+.stockTerminalFooter { display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-top:7px; color:#8b98a2; font-size:10px; }
+.stockIndicatorReadouts { display:flex; flex-wrap:wrap; gap:8px 18px; padding:11px 0 3px; border-top:1px solid #edf1f4; margin-top:10px; color:#82909b; font-size:10px; }
+.stockIndicatorReadouts b { margin-left:3px; color:#40586b; font-variant-numeric:tabular-nums; }
+@media(max-width:900px) {
+  .stockIndicatorSettings { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:520px) {
+  .stockIndicatorSettings { grid-template-columns:minmax(0,1fr); }
+  .stockOhlcStrip { gap:7px 10px; }
+  .stockTerminalToolbar { align-items:flex-start; }
+  .stockTerminalViewport svg { min-height:260px; }
+}
