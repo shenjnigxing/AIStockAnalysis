@@ -22,6 +22,7 @@ from stock_db.repositories.unit_of_work import UnitOfWork
 from stock_logger.audit import write_audit
 from recommendation_core.llm_explainer import get_llm_explainer
 from strategy_core.strategy_engine import StrategyRegistry
+from recommendation_core.data_quality import daily_history_quality_issue, quote_quality_issue
 
 #: Recommendation level thresholds on the total score.
 LEVEL_THRESHOLDS: tuple[tuple[str, float], ...] = (("A", 78.0), ("B", 63.0), ("C", 48.0))
@@ -190,7 +191,12 @@ class RecommendationService:
 
         symbols = list(unique.keys())
         latest_quotes = self.uow.realtime_quotes.latest_by_symbol(symbols, self.provider)
-        symbols = [symbol for symbol in symbols if symbol in latest_quotes]
+        quote_rejections = {
+            symbol: issue
+            for symbol in symbols if symbol in latest_quotes
+            if (issue := quote_quality_issue(latest_quotes[symbol])) is not None
+        }
+        symbols = [symbol for symbol in symbols if symbol in latest_quotes and symbol not in quote_rejections]
         if not symbols:
             run.status = "empty"
             write_audit(
@@ -203,6 +209,26 @@ class RecommendationService:
             return run, RecommendationService.RunMeta(llm_name, llm_degraded_count, 0)
 
         bars_by_symbol = self._bars_by_symbol(symbols)
+        history_rejections = {
+            symbol: issue
+            for symbol in symbols
+            if (issue := daily_history_quality_issue(bars_by_symbol.get(symbol, []))) is not None
+        }
+        symbols = [symbol for symbol in symbols if symbol not in history_rejections]
+        if not symbols:
+            run.status = "empty"
+            write_audit(
+                self.uow.audit_logs,
+                action="recommendation.run",
+                detail=(
+                    f"run_id={run.id}; market_state={market_state}; "
+                    f"excluded_stale_or_invalid_quotes={len(quote_rejections)}; "
+                    f"excluded_daily_history={len(history_rejections)}"
+                ),
+            )
+            self.uow.commit()
+            self.uow.refresh(run)
+            return run, RecommendationService.RunMeta(llm_name, llm_degraded_count, 0)
         enabled_keys = self._enabled_strategy_keys()
 
         strategy_run = StrategyRun(scope="batch", symbol="", status="completed")
