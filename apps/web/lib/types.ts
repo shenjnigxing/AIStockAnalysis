@@ -212,3 +212,46 @@ export type PipelineLatest = {
   count: number;
   items: Array<PipelineReport & { id: number; created_at: string }>;
 };
+
+
+export type ProfileRecommendationItem = {
+  symbol: string;
+  name: string;
+  price: number;
+  change_pct: number;
+  amount: number;
+  score: number;
+  confidence: number;
+  hit_strategies: Array<{ key: string; name: string; score: number }>;
+  reasons: string[];
+  risk_tags: string[];
+  return_5d: number;
+  return_20d: number;
+  distance_ma20_pct: number;
+  daily_history: number;
+  data_quality: "complete" | "limited";
+  rank: number;
+};
+
+export type RecommendationProfile = {
+  key: string;
+  name: string;
+  horizon: string;
+  risk: string;
+  description: string;
+  status: "ready" | "empty" | "unavailable";
+  candidate_count: number;
+  items: ProfileRecommendationItem[];
+  strategy_keys?: string[];
+  required_data?: string[];
+  notice?: string;
+};
+
+export type RecommendationProfilesResponse = {
+  market_state: string;
+  provider: string;
+  screener_run_id: number | null;
+  candidate_count: number;
+  profiles: RecommendationProfile[];
+  notice: string;
+};
