@@ -181,7 +181,7 @@ class BacktestService:
         end = date.fromisoformat(end_date) if isinstance(end_date, str) else end_date
         return self.uow.daily_bars.between(symbol, provider, start_date=start, end_date=end)
 
-    def run(self, payload: dict) -> BacktestJob:
+    def run(self, payload: dict, *, bars_override: list | tuple | None = None) -> BacktestJob:
         name = payload.get("name") or f"backtest-{utcnow().strftime('%Y%m%d%H%M%S')}"
         symbol = str(payload.get("symbol", "000001"))
         strategy_key = str(payload.get("strategy_key") or "legacy_ma5_ma20_momentum")
@@ -193,7 +193,7 @@ class BacktestService:
                 self.entry_signal_provider.validate_strategy(strategy_key)
             except ValueError as exc:
                 raise ConflictError(str(exc)) from exc
-        bars = self._load_bars(symbol, payload.get("start_date"), payload.get("end_date"))
+        bars = list(bars_override) if bars_override is not None else self._load_bars(symbol, payload.get("start_date"), payload.get("end_date"))
         if len(bars) < self.min_bars:
             raise ConflictError(
                 f"{symbol} 在所选区间只有 {len(bars)} 条已入库日线，至少需要 {self.min_bars} 条才能执行回测。"
