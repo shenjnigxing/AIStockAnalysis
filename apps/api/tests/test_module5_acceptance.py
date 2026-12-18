@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 
 from fastapi.testclient import TestClient
 
@@ -64,6 +64,7 @@ def test_module5_init_replay_and_admin_endpoints() -> None:
     # The replay centre mirrors real pipeline activity, so produce some first.
     assert client.post("/api/data/sync/master", json={"force_full": False}).status_code == 200
     assert client.post("/api/data/sync/realtime", json={"symbols": ["000001", "600000"]}).status_code == 200
+    assert client.post("/api/data/sync/daily", json={"symbols": ["000001", "600000"], "start_date": (date.today() - timedelta(days=90)).isoformat(), "end_date": date.today().isoformat()}).status_code == 200
     assert client.post(
         "/api/screener/run", json={"mode": "intraday", "filters": {"top_n": 20, "min_change_pct": -10}}
     ).status_code == 200
@@ -107,6 +108,7 @@ def test_module5_init_replay_and_admin_endpoints() -> None:
 def test_module5_replay_center_links_recommendation_paper_live_risk() -> None:
     assert client.post("/api/data/sync/master", json={"force_full": False}).status_code == 200
     assert client.post("/api/data/sync/realtime", json={"symbols": ["000001", "600000"]}).status_code == 200
+    assert client.post("/api/data/sync/daily", json={"symbols": ["000001", "600000"], "start_date": (date.today() - timedelta(days=90)).isoformat(), "end_date": date.today().isoformat()}).status_code == 200
     assert client.post("/api/screener/run", json={"mode": "intraday", "filters": {"top_n": 20, "min_change_pct": -8}}).status_code == 200
     assert client.post("/api/recommendation/run", json={"market_state": "neutral", "llm_enabled": False}).status_code == 200
 
