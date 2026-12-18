@@ -5,11 +5,13 @@ import { ApiActionFieldsForm } from "../components/api-action-fields-form";
 import { PageStateBanner } from "../components/page-state-banner";
 import { fetchApiResult } from "../../lib/api";
 import { resolvePageState } from "../../lib/view-state";
+import type { RecommendationProfilesResponse } from "../../lib/types";
 
 export default async function RecommendationsPage() {
-  const [recsRes, configRes] = await Promise.all([
+  const [recsRes, configRes, profilesRes] = await Promise.all([
     fetchApiResult("/api/recommendation/top?limit=20", { items: [] as Array<Record<string, unknown>> }),
-    fetchApiResult("/api/system/config-check", { llm: {} as Record<string, unknown> })
+    fetchApiResult("/api/system/config-check", { llm: {} as Record<string, unknown> }),
+    fetchApiResult<RecommendationProfilesResponse>("/api/recommendation/profiles", { market_state: "neutral", provider: "", screener_run_id: null, candidate_count: 0, profiles: [], notice: "多方案数据暂不可用" })
   ]);
   const items = recsRes.data.items;
   const pageState = resolvePageState([recsRes, configRes], items.length > 0);
@@ -22,6 +24,49 @@ export default async function RecommendationsPage() {
       <h1>推荐榜单</h1>
       <AutoRefresh intervalSeconds={20} />
       <PageStateBanner state={pageState} detail={pageState === "ready" ? "推荐数据已加载" : "推荐数据暂不可用，请检查数据与服务状态"} />
+      <section className="recommendationProfiles">
+        <div className="recommendationTableHeading">
+          <div><h2>多方案策略推荐</h2><p>同一批真实候选股票，按不同投资周期与策略偏好独立评分</p></div>
+          <span>{profilesRes.data.candidate_count} 只候选 · {profilesRes.data.market_state} 市场状态</span>
+        </div>
+        <div className="recommendationProfileGrid">
+          {profilesRes.data.profiles.map((profile) => (
+            <article className="card recommendationProfileCard" key={profile.key}>
+              <div className="recommendationProfileTitle">
+                <div><h3>{profile.name}</h3><p>{profile.description}</p></div>
+                <span className={profile.status === "unavailable" ? "profileStatus profileStatusMuted" : "profileStatus"}>{profile.status === "ready" ? "已生成" : profile.status === "empty" ? "暂无匹配" : "数据待接入"}</span>
+              </div>
+              <div className="recommendationProfileMeta"><span>{profile.horizon}</span><span>风险：{profile.risk}</span><span>{profile.candidate_count} 个候选</span></div>
+              {profile.status === "unavailable" ? (
+                <div className="recommendationProfileUnavailable">
+                  <strong>暂不生成推荐</strong>
+                  <p>{profile.notice}</p>
+                  {profile.required_data?.length ? <ul>{profile.required_data.map((item) => <li key={item}>{item}</li>)}</ul> : null}
+                </div>
+              ) : profile.items.length ? (
+                <ol className="recommendationProfileList">
+                  {profile.items.slice(0, 5).map((item) => (
+                    <li key={item.symbol}>
+                      <div className="recommendationProfileStock">
+                        <Link href={`/stock/${item.symbol}`}><strong>{item.name || item.symbol}</strong><small>{item.symbol}</small></Link>
+                        <strong>{item.score.toFixed(1)}</strong>
+                      </div>
+                      <p>{item.reasons.slice(0, 2).join("；") || "暂无明确命中理由"}</p>
+                      <div className="recommendationProfileSignals">
+                        <span>5日 {item.return_5d.toFixed(1)}%</span>
+                        <span>20日 {item.return_20d.toFixed(1)}%</span>
+                        <span>{item.data_quality === "complete" ? "日线完整" : "历史数据不足"}</span>
+                      </div>
+                      {item.risk_tags.length > 0 ? <small className="recommendationProfileRisk">风险：{item.risk_tags.slice(0, 3).join("、")}</small> : null}
+                    </li>
+                  ))}
+                </ol>
+              ) : <p className="dataEmpty">当前候选池没有符合该方案的股票。</p>}
+            </article>
+          ))}
+        </div>
+        <p className="recommendationProfileNotice">{profilesRes.data.notice}</p>
+      </section>
       <div className="card">
         <ApiActionFieldsForm
           title="执行推荐流水线"
