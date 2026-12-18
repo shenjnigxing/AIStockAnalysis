@@ -67,24 +67,73 @@ export default async function RecommendationsPage() {
           <thead>
             <tr>
               <th>排名</th>
-              <th>代码</th>
+              <th>股票</th>
               <th>等级</th>
               <th>总分</th>
               <th>建议</th>
             </tr>
           </thead>
           <tbody>
-            {items.map((r) => (
-              <tr key={String(r.symbol)}>
-                <td>{String(r.final_rank)}</td>
-                <td>
-                  <Link href={`/stock/${String(r.symbol)}`}>{String(r.symbol)}</Link>
-                </td>
-                <td>{String(r.recommendation_level)}</td>
-                <td>{String(r.total_score)}</td>
-                <td>{({ execute: "执行前复核", execute_with_caution: "谨慎观察", watch_breakout: "观察突破", observe: "持续观察", research: "进一步研究", avoid: "暂不考虑" } as Record<string, string>)[String(r.action_suggestion)] ?? "待评估"}</td>
-              </tr>
-            ))}
+            {items.map((r) => {
+              const reasons = Array.isArray(r.reasons)
+                ? r.reasons.filter((value): value is string => typeof value === "string")
+                : [];
+              const counterArguments = Array.isArray(r.counter_arguments)
+                ? r.counter_arguments.filter((value): value is string => typeof value === "string")
+                : [];
+              const riskTags = Array.isArray(r.risk_tags)
+                ? r.risk_tags.filter((value): value is string => typeof value === "string")
+                : [];
+              const explanation = typeof r.llm_explanation === "string" ? r.llm_explanation : "";
+              const symbol = String(r.symbol);
+              const stockName = typeof r.name === "string" && r.name.trim() ? r.name : "名称待同步";
+              return (
+                <tr key={symbol}>
+                  <td>{String(r.final_rank)}</td>
+                  <td>
+                    <div className="recommendationStockCell">
+                      <Link
+                        className="recommendationStockLink"
+                        href={`/stock/${symbol}`}
+                        aria-describedby={`recommendation-reason-${symbol}`}
+                      >
+                        <strong>{stockName}</strong>
+                        <small>{symbol}</small>
+                      </Link>
+                      <div
+                        className="recommendationReasonTooltip"
+                        id={`recommendation-reason-${symbol}`}
+                        role="tooltip"
+                      >
+                        <strong className="recommendationReasonTitle">推荐理由</strong>
+                        {reasons.length > 0 && (
+                          <ul>{reasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul>
+                        )}
+                        {explanation && <p>{explanation}</p>}
+                        {riskTags.length > 0 && (
+                          <div className="recommendationReasonGroup">
+                            <span>风险提示</span>
+                            <ul>{riskTags.map((tag, index) => <li key={index}>{tag}</li>)}</ul>
+                          </div>
+                        )}
+                        {counterArguments.length > 0 && (
+                          <div className="recommendationReasonGroup">
+                            <span>需要留意</span>
+                            <ul>{counterArguments.map((reason, index) => <li key={index}>{reason}</li>)}</ul>
+                          </div>
+                        )}
+                        {!reasons.length && !explanation && !riskTags.length && !counterArguments.length && (
+                          <p>暂无详细推荐理由，请查看个股研究页。</p>
+                        )}
+                      </div>
+                    </div>
+                  </td>
+                  <td>{String(r.recommendation_level)}</td>
+                  <td>{String(r.total_score)}</td>
+                  <td>{({ execute: "执行前复核", execute_with_caution: "谨慎观察", watch_breakout: "观察突破", observe: "持续观察", research: "进一步研究", avoid: "暂不考虑" } as Record<string, string>)[String(r.action_suggestion)] ?? "待评估"}</td>
+                </tr>
+              );
+            })}
             {!items.length && <tr><td colSpan={5} className="dataEmpty">暂无推荐结果。请先完成候选筛选，再运行推荐分析。</td></tr>}
           </tbody>
         </table>
