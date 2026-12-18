@@ -135,3 +135,13 @@ POST /api/backtest/run 请求字段：
 ## 12. 明确未实现
 
 当前仍没有 BacktestService/API 持久化报告与真实参数搜索器的集成、策略注册表晋级门禁、多股票组合资金分配和组合级滑点、point-in-time 股票池/行业/市值/财务快照、完整历史停牌与涨跌停数据、盘口级执行仿真、排队和部分成交。验证内核尚未接入业务闭环，不能用“新增模块”声称策略已经完成样本外验证。\n\n## 13. 策略注册表回测适配器（增量）\n\n- API 请求可指定 `strategy_key`；省略时继续使用原 MA5/MA20 兼容策略，不改变既有任务行为。\n- `StrategyBacktestEvaluator` 每个交易日只接收截至当日收盘的 bars 前缀，返回该策略的 `hit`；成交仍由既有 T+1 开盘撮合器执行，止损/止盈/MA20 趋势退出规则不变。\n- Job 参数和 provenance 记录策略 key 与 evaluator 版本，避免不同战法共用一个模糊版本号。\n- `vwap_reversion`、资金流、事件、龙虎榜、回购等依赖外部证据的战法，在相应 PIT 日快照接入前明确拒绝回测，不把缺失字段当作 0。\n- 当前 `market_state` 是请求级静态输入，默认 neutral；不能将其误认为逐日历史市场状态。Walk-forward 集成时必须换成每个决策日的 PIT 市场状态序列，或固定 neutral 做独立实验。\n
+
+## 14. 真实 Walk-forward 回测编排
+
+- API：`POST /api/backtest/walk-forward/run`，必须指定已注册且支持 PIT 日线输入的 `strategy_key`。
+- 固定使用至少 3 折 expanding-window；训练窗、每折样本外窗、最终 holdout 均不少于 756 根日线，因此三折配置至少需要 3780 根真实日线。不得为 Walk-forward 降低单次回测的 756 根门槛。
+- 完整行情区间先生成并校验不可变快照；各训练/测试/holdout 切片从已校验快照解码。每一次候选参数训练、样本外折和 holdout 都调用真实 BacktestService，生成独立持久化 BacktestJob/Report/Trades/EquityCurve。
+- 当前真实参数搜索只支持注册表通用参数 `hit_threshold`，候选为 50/55/60/65/70，训练目标为 Sharpe 减最大回撤；每折独立选择，最终 holdout 参数只用完整 development 区间选择。尚不能宣称其他策略特有参数已纳入搜索。
+- 自动晋级要求每折及最终 holdout 同时满足：年化收益高于基准、Sharpe≥1.0、最大回撤≤25%、Calmar≥0.8、盈亏比≥1.0，且执行限制证据完整。任一折不满足即不晋级。
+- 验证报告写入策略定义的 `validation_report_json`，并列出训练与样本外 BacktestJob ID；只有通过完整报告门禁的策略状态才会写为 passed。
+- `market_state` 当前仍是整次请求的静态输入，默认 neutral；本接口没有把它伪装成逐日历史市场状态。
