@@ -105,6 +105,24 @@ class EventFeedRepository(BaseRepository[EventFeed]):
         )
         return list(self.session.scalars(stmt).all())
 
+    def for_symbols_as_of(
+        self, symbols: list[str], available_as_of: datetime, limit: int = 500
+    ) -> list[EventFeed]:
+        """Return only events with explicit publication timestamps at/before cutoff."""
+        if not symbols:
+            return []
+        stmt = (
+            select(EventFeed)
+            .where(
+                EventFeed.symbol.in_(symbols),
+                EventFeed.published_at.is_not(None),
+                EventFeed.published_at <= available_as_of,
+            )
+            .order_by(desc(EventFeed.published_at), desc(EventFeed.event_date))
+            .limit(limit)
+        )
+        return list(self.session.scalars(stmt).all())
+
 
 class DailyBarRepository(BaseRepository[DailyBar]):
     model = DailyBar
