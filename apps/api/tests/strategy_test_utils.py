@@ -8,6 +8,8 @@ import json
 
 from app.db.models import StrategyDefinition
 from app.db.session import SessionLocal
+from stock_db.repositories.unit_of_work import UnitOfWork
+from strategy_core.strategy_service import StrategyService
 
 
 def promote_strategies_for_acceptance_tests() -> None:
@@ -25,6 +27,7 @@ def promote_strategies_for_acceptance_tests() -> None:
         {"fold": index, "metrics": _metrics()} for index in range(1, 4)
     ]
     with SessionLocal() as session:
+        StrategyService(UnitOfWork(session)).ensure_definitions()
         session.query(StrategyDefinition).update(
             {
                 "validation_status": "passed",
