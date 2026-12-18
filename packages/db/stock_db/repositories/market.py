@@ -131,6 +131,11 @@ class DailyBarRepository(BaseRepository[DailyBar]):
                 existing.upstream_provider = row.get("upstream_provider", "unknown")
                 existing.adjustment_basis = row.get("adjustment_basis", existing.adjustment_basis)
                 existing.ingested_at = row.get("ingested_at", existing.ingested_at)
+                existing.is_suspended = row.get("is_suspended", existing.is_suspended)
+                existing.limit_up_price = row.get("limit_up_price", existing.limit_up_price)
+                existing.limit_down_price = row.get("limit_down_price", existing.limit_down_price)
+                existing.limit_rule_source = row.get("limit_rule_source", existing.limit_rule_source)
+                existing.limit_rule_version = row.get("limit_rule_version", existing.limit_rule_version)
             count += 1
         return count
 
