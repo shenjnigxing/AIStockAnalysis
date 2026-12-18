@@ -108,6 +108,7 @@ class DailyBarRepository(BaseRepository[DailyBar]):
                 existing.volume = row.get("volume", 0)
                 existing.amount = row.get("amount", 0)
                 existing.source_provider = row.get("source_provider", "unknown")
+                existing.upstream_provider = row.get("upstream_provider", "unknown")
             count += 1
         return count
 
@@ -166,6 +167,7 @@ class MinuteBarRepository(BaseRepository[MinuteBar]):
                 existing.volume = row.get("volume", 0)
                 existing.amount = row.get("amount", 0)
                 existing.source_provider = row.get("source_provider", "unknown")
+                existing.upstream_provider = row.get("upstream_provider", "unknown")
             count += 1
         return count
 
@@ -190,6 +192,7 @@ class RealtimeQuoteRepository(BaseRepository[RealtimeQuote]):
                 existing.volume = row.get("volume", 0)
                 existing.amount = row.get("amount", 0)
                 existing.source_provider = row.get("source_provider", "unknown")
+                existing.upstream_provider = row.get("upstream_provider", "unknown")
             count += 1
         return count
 
