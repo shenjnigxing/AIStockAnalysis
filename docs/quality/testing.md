@@ -52,7 +52,7 @@ CI 当前没有自动运行 Playwright、外网行情验收或真实券商测试
 - 日线不足、过期、排序错误；
 - 风险标签中文化；
 - 日振幅窗口一致；
-- 核心战法 hit 准入；
+- 核心战法 hit 准入；\n- 未通过 Walk-forward + sealed holdout 的策略不得参与推荐加权；\n- validation_status 缺失或非 passed 时 fail closed；\n- 推荐候选必须命中至少一项已晋级策略；
 - 缺少行业/市值/事件数据不伪造方案结果；
 - LLM 缺 key、超时、无效 JSON 回退。
 
