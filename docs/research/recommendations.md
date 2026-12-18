@@ -20,7 +20,7 @@
 - 获取同 provider 的最新实时行情；
 - quote_quality_issue 拒绝无效、无时间戳或过期 quote；
 - 最近 60 根日线中至少有 20 根通过 daily_history_quality_issue；
-- 读取启用策略后执行 StrategyRegistry。
+- 只读取 `enabled=true AND validation_status=passed` 的策略执行 StrategyRegistry；无已晋级策略命中时不计算推荐分数、不生成榜单项。
 
 多方案推荐：
 - 读取最新候选 run、quote、StockMaster 名称；
@@ -67,7 +67,7 @@ MockLLMExplainer 永远 adjustment=0，并标记说明为 MOCK。OpenAICompatExp
 
 ## 6. 多方案评分与门槛
 
-RecommendationProfileService 提供独立方案卡片，策略权重各不相同。所有启用方案的策略信号先计算，再按各自 PROFILE_CORE_HITS 和 _profile_gate_issue 判断是否具备准入资格。只有 hit=True 的策略才进入方案策略分加权平均；未命中战法不能通过非命中分数抬高排名。
+RecommendationProfileService 提供独立方案卡片，策略权重各不相同。只有 `enabled=true AND validation_status=passed` 的战法会参与计算；信号再按各自 PROFILE_CORE_HITS 和 _profile_gate_issue 判断准入。只有 hit=True 的策略才进入方案策略分加权平均；未命中战法不能通过非命中分数抬高排名。
 
 | key | 名称 | 核心规则 |
 |---|---|---|
@@ -79,7 +79,7 @@ RecommendationProfileService 提供独立方案卡片，策略权重各不相同
 | sector_rotation | 行业轮动与资金流向 | 不生成；缺少行业指数、成分映射、行业相对强度与连续资金流 |
 | event_driven | 事件驱动与基本面改善 | 不生成；缺少可追溯公告、业绩、订单和回购证据 |
 
-短期过热另有排除规则：近 5 日涨幅 >20%、近 20 日涨幅 >45% 或价格偏离 MA20 >20% 时不进入方案榜。其他股票按过热扣分、日振幅和市场状态扣分排序。
+方案榜单另有统一最低门槛：综合评分必须 ≥60 分，且至少有 2 只合格标的；任一条件不满足时该方案返回 empty、items=[]，不会用低分标的凑榜，并返回合格数量和门槛说明。阈值可由单个方案 spec 覆盖。短期过热另有排除规则：近 5 日涨幅 >20%、近 20 日涨幅 >45% 或价格偏离 MA20 >20% 时不进入方案榜。其他股票按过热扣分、日振幅和市场状态扣分排序。
 
 低波动门槛的 3% 和 2000 万元是当前业务阈值，尚不能当作经过历史收益优化后的最优参数。
 
