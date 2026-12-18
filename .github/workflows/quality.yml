@@ -28,7 +28,7 @@ jobs:
       - name: Run the full backend test suite
         run: python -m pytest -q
       - name: Check that the schema is up to date
-        run: python -c "from stock_db.migrations import pending_versions; assert not pending_versions(), pending_versions()"
+        run: python -c "from stock_db.migrations import init_db, pending_versions; init_db(); assert not pending_versions(), pending_versions()"
 
   web-build:
     runs-on: ubuntu-latest
