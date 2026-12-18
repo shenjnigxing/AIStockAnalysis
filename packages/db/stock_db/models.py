@@ -254,6 +254,32 @@ class SecurityPITSnapshot(Base):
     ingested_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class MarketStateSnapshot(Base):
+    """Append-only daily market-regime evidence with explicit availability time."""
+
+    __tablename__ = "market_state_snapshots"
+    __table_args__ = (
+        UniqueConstraint("trade_date", name="uq_market_state_trade_date"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    trade_date: Mapped[date] = mapped_column(Date, index=True)
+    market_state: Mapped[str] = mapped_column(String(16))
+    benchmark_symbol: Mapped[str] = mapped_column(String(16))
+    index_return_pct: Mapped[float] = mapped_column(Float)
+    advances: Mapped[int] = mapped_column(Integer)
+    declines: Mapped[int] = mapped_column(Integer)
+    unchanged: Mapped[int] = mapped_column(Integer)
+    total_amount: Mapped[float] = mapped_column(Float, comment="CNY")
+    volatility_pct: Mapped[float] = mapped_column(Float)
+    source_as_of_at: Mapped[datetime] = mapped_column(DateTime)
+    published_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    source_provider: Mapped[str] = mapped_column(String(32), default="unknown", server_default="unknown", nullable=False)
+    upstream_provider: Mapped[str] = mapped_column(String(32), default="unknown", server_default="unknown", nullable=False)
+    evidence_sha256: Mapped[str] = mapped_column(String(64))
+    ingested_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class StrategyParamVersion(Base):
     __tablename__ = "strategy_param_versions"
 
