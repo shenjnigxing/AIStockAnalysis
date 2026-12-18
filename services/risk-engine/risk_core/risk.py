@@ -36,6 +36,11 @@ DEFAULT_RISK_CONFIG: dict = {
 _LEVEL_RANK = {"A": 4, "B": 3, "C": 2, "D": 1}
 
 
+def _global_manual_ack_required(channel: str, manual_ack: bool) -> bool:
+    """Require explicit acknowledgement for every live order when configured."""
+    return channel == "live" and settings.require_manual_ack and not manual_ack
+
+
 class RiskService:
     """Evaluates orders against the configured risk policy."""
 
@@ -232,6 +237,9 @@ class RiskService:
             warnings.append("large_order_warning")
         if projected_ratio > float(config.get("max_position_ratio", 0.3)) * 0.8:
             warnings.append("position_ratio_warning")
+
+        if _global_manual_ack_required(channel, manual_ack):
+            manual.append("manual_ack_required")
 
         if channel == "live":
             live_gray = bool(config.get("live_gray_mode_enabled", True))
