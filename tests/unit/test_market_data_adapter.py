@@ -17,6 +17,7 @@ import pytest
 
 from data_ingest.market_data import (
     UPSTREAMS,
+    UPSTREAM_PRIORITY,
     AkshareMarketDataAdapter,
     _resolve,
     market_prefix,
@@ -285,5 +286,8 @@ def test_sina_minute_data_outside_requested_range_falls_back_to_eastmoney(
     assert adapter.upstream_usage["minute"] == "eastmoney"
 
 
-def test_the_upstream_order_is_stable() -> None:
-    assert [item.name for item in UPSTREAMS] == ["sina", "tencent", "eastmoney"]
+def test_upstream_priority_is_configured_per_market_data_kind() -> None:
+    assert [item.name for item in UPSTREAMS] == ["eastmoney", "sina", "tencent"]
+    assert UPSTREAM_PRIORITY["realtime"] == ("eastmoney", "sina")
+    assert UPSTREAM_PRIORITY["daily"] == ("sina", "tencent", "eastmoney")
+    assert UPSTREAM_PRIORITY["minute"] == ("sina", "eastmoney")
