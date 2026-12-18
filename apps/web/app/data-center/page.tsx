@@ -137,7 +137,7 @@ export default async function DataCenterPage() {
               <span>{market.label}</span>
               <strong>{marketStateLabel[market.state] ?? market.state_label}</strong>
               <small>来源：{market.source} · {market.record_count.toLocaleString("zh-CN")} 条</small>
-              {market.notice ? <small>{market.notice}</small> : null}
+              {market.state === "delayed" ? <small>当前使用最近交易日收盘数据，非盘中实时行情。</small> : market.state === "unavailable" ? <small>该市场行情暂不可用，请检查接口连接。</small> : <small>接口已返回行情快照；请结合行情时间判断数据新鲜度。</small>}
             </article>
           ))}
           {!marketQuality?.markets?.length ? <p className="dataEmpty">当前无法取得市场行情源状态，请检查行情接口连接。</p> : null}
