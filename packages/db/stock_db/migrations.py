@@ -222,6 +222,15 @@ MIGRATIONS: tuple[Migration, ...] = (
             "CREATE INDEX IF NOT EXISTS ix_security_pit_snapshots_symbol ON security_pit_snapshots (symbol)",
             "CREATE INDEX IF NOT EXISTS ix_security_pit_snapshots_trade_date ON security_pit_snapshots (trade_date)",
         ),
+    ),,
+    Migration(
+        15,
+        "add_event_publication_time_provenance",
+        (
+            "ALTER TABLE event_feeds ADD COLUMN published_at DATETIME",
+            "ALTER TABLE event_feeds ADD COLUMN upstream_provider VARCHAR(32) NOT NULL DEFAULT 'unknown'",
+            "ALTER TABLE event_feeds ADD COLUMN source_url VARCHAR(1024) NOT NULL DEFAULT ''",
+        ),
     ),
 )
 
