@@ -433,6 +433,7 @@ def test_global_indices_fall_back_to_sina_daily_closes(
     assert overview["global_indices"]["available"] is True
     assert overview["global_indices"]["source"] == "新浪历史日线（备用，非实时）"
     assert overview["global_indices"]["items"][0]["change_pct"] == pytest.approx(2.0)
+    assert overview["global_indices"]["items"][0]["quote_type"] == "daily_close"
     assert "不代表盘中实时涨跌" in overview["global_indices"]["notice"]
 
 
@@ -465,3 +466,4 @@ def test_precious_metals_fall_back_to_sina_realtime(
     assert overview["precious_metals"]["available"] is True
     assert overview["precious_metals"]["source"] == "futures_foreign_realtime_sina"
     assert overview["precious_metals"]["items"][0]["time"] == "2026-12-18 10:30:00"
+    assert overview["precious_metals"]["items"][0]["quote_type"] == "realtime"
