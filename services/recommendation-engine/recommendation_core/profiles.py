@@ -20,6 +20,8 @@ from recommendation_core.data_quality import average_daily_range_pct, daily_hist
 LOW_VOL_MAX_DAILY_RANGE_10D_PCT = 3.0
 LOW_VOL_MIN_AVERAGE_AMOUNT_20D = 20_000_000.0
 BREAKOUT_MIN_VOLUME_OR_AMOUNT_RATIO = 1.2
+PROFILE_MIN_QUALIFIED_SCORE = 60.0
+PROFILE_MIN_CANDIDATES = 2
 
 PROFILE_CORE_HITS: dict[str, set[str]] = {
     "tech_growth_trend": {"ma_bullish_align", "ma_expand", "platform_breakout"},
@@ -35,6 +37,20 @@ PROFILE_ELIGIBILITY_NOTES = {
     "low_vol_defensive": "准入条件：至少命中一项趋势核心战法；近10日平均日振幅不高于3.0%，近20日平均成交额不低于2000万元。",
     "selective_swing": "准入条件：至少命中一项波段核心战法；未命中核心战法的标的不进入榜单。",
 }
+
+
+def _profile_score_issue(score: float, threshold: float = PROFILE_MIN_QUALIFIED_SCORE) -> str | None:
+    if not math.isfinite(score) or score < threshold:
+        return f"综合评分低于{threshold:.0f}分准入线"
+    return None
+
+
+def _profile_minimum_candidate_issue(
+    qualified_count: int, minimum: int = PROFILE_MIN_CANDIDATES
+) -> str | None:
+    if qualified_count < minimum:
+        return f"合格标的仅{qualified_count}只，少于最低要求{minimum}只，暂不生成推荐"
+    return None
 
 
 def _average_amount(bars: list[object], period: int = 20) -> float | None:
