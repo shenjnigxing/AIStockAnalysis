@@ -162,6 +162,52 @@ class RecommendationProfileService:
         # as unverified instead of guessed from a ticker or company name.
         symbols = [symbol for symbol in symbols if not names.get(symbol, '').strip().upper().startswith(('ST', '*ST'))]
         enabled = set(self._enabled_keys())
+        profile_keys = sorted({
+            key for profile in PROFILE_SPECS for key in profile["strategy_weights"]
+            if key in enabled
+        })
+        prepared: dict[str, dict[str, Any]] = {}
+        for symbol in symbols:
+            quote = quotes[symbol]
+            bars = list(reversed(self.uow.daily_bars.recent(symbol, self.provider, limit=60)))
+            closes = [float(bar.close or 0.0) for bar in bars if float(bar.close or 0.0) > 0]
+            if not closes:
+                continue
+            context = {
+                "market_state": market_state,
+                "quote": {
+                    "price": quote.price, "change_pct": quote.change_pct,
+                    "volume": quote.volume, "amount": quote.amount,
+                    "high": quote.price, "low": quote.price, "open": quote.price,
+                },
+                "daily_bars": [
+                    {
+                        "trade_date": bar.trade_date.isoformat(), "open": bar.open,
+                        "high": bar.high, "low": bar.low, "close": bar.close,
+                        "volume": bar.volume, "amount": bar.amount,
+                    }
+                    for bar in bars
+                ],
+            }
+            signals = self.registry.evaluate(symbol, profile_keys, context) if profile_keys else []
+            return_5d = _pct_change(closes[-1], closes[-6]) if len(closes) >= 6 else 0.0
+            return_20d = _pct_change(closes[-1], closes[-21]) if len(closes) >= 21 else 0.0
+            ma20 = mean(closes[-20:]) if len(closes) >= 20 else mean(closes)
+            distance_ma20 = (float(quote.price) / ma20 - 1.0) * 100.0 if ma20 > 0 else 0.0
+            daily_ranges = [
+                (float(bar.high) - float(bar.low)) / float(bar.close) * 100.0
+                for bar in bars[-20:] if float(bar.close or 0.0) > 0
+            ]
+            prepared[symbol] = {
+                "quote": quote,
+                "closes": closes,
+                "signals": {signal.strategy_key: signal for signal in signals},
+                "return_5d": return_5d,
+                "return_20d": return_20d,
+                "distance_ma20": distance_ma20,
+                "daily_volatility": mean(daily_ranges) if daily_ranges else 0.0,
+            }
+
         profiles: list[dict[str, Any]] = []
         for spec in PROFILE_SPECS:
             weights = spec["strategy_weights"]
@@ -170,51 +216,29 @@ class RecommendationProfileService:
                 profiles.append(self._profile_unavailable(spec, "该方案依赖的战法当前均未启用。"))
                 continue
             scored: list[dict[str, Any]] = []
-            for symbol in symbols:
-                quote = quotes[symbol]
-                bars = self.uow.daily_bars.recent(symbol, self.provider, limit=60)
-                bars = list(reversed(bars))
-                closes = [float(bar.close or 0.0) for bar in bars if float(bar.close or 0.0) > 0]
-                        if not closes:
-                    continue
-                context = {
-                    "market_state": market_state,
-                    "quote": {
-                        "price": quote.price, "change_pct": quote.change_pct,
-                        "volume": quote.volume, "amount": quote.amount,
-                        "high": quote.price, "low": quote.price, "open": quote.price,
-                    },
-                    "daily_bars": [
-                        {
-                            "trade_date": bar.trade_date.isoformat(), "open": bar.open,
-                            "high": bar.high, "low": bar.low, "close": bar.close,
-                            "volume": bar.volume, "amount": bar.amount,
-                        }
-                        for bar in bars
-                    ],
-                }
-                signals = self.registry.evaluate(symbol, selected_keys, context)
-                by_key = {signal.strategy_key: signal for signal in signals}
-                total_weight = sum(weights[key] for key in selected_keys)
-                strategy_score = sum(by_key[key].score * weights[key] for key in selected_keys) / max(total_weight, 1e-6)
-                hit_signals = [by_key[key] for key in selected_keys if by_key[key].hit]
+            total_weight = sum(weights[key] for key in selected_keys)
+            for symbol, data in prepared.items():
+                quote = data["quote"]
+                by_key = data["signals"]
+                selected_signals = [by_key[key] for key in selected_keys if key in by_key]
+                strategy_score = (
+                    sum(by_key[key].score * weights[key] for key in selected_keys if key in by_key)
+                    / max(total_weight, 1e-6)
+                )
+                hit_signals = [signal for signal in selected_signals if signal.hit]
                 base_score = float(unique[symbol].base_score or 0.0)
                 raw_score = strategy_score * (1.0 - float(spec["base_weight"])) + base_score * float(spec["base_weight"])
 
-                return_5d = _pct_change(closes[-1], closes[-6]) if len(closes) >= 6 else 0.0
-                return_20d = _pct_change(closes[-1], closes[-21]) if len(closes) >= 21 else 0.0
-                ma20 = mean(closes[-20:]) if len(closes) >= 20 else mean(closes)
-                distance_ma20 = (float(quote.price) / ma20 - 1.0) * 100.0 if ma20 > 0 else 0.0
-                daily_ranges = [
-                    (float(bar.high) - float(bar.low)) / float(bar.close) * 100.0
-                    for bar in bars[-20:] if float(bar.close or 0.0) > 0
-                ]
-                daily_volatility = mean(daily_ranges) if daily_ranges else 0.0
+                return_5d = data["return_5d"]
+                return_20d = data["return_20d"]
+                distance_ma20 = data["distance_ma20"]
+                daily_volatility = data["daily_volatility"]
+                closes = data["closes"]
                 penalty, surge_notes = _surge_penalty(
                     return_5d, return_20d, distance_ma20, float(spec["surge_sensitivity"])
                 )
                 risk_tags = sorted({
-                    tag for signal in signals if signal.hit for tag in signal.risk_tags
+                    tag for signal in hit_signals for tag in signal.risk_tags
                 } | set(loads_json_list(unique[symbol].risk_hints)))
                 if daily_volatility > 5.5:
                     penalty += min(12.0, (daily_volatility - 5.5) * 2.0)
@@ -230,7 +254,7 @@ class RecommendationProfileService:
                     penalty += 2.0
 
                 score = round(max(0.0, min(100.0, raw_score - penalty)), 2)
-                reasons = []
+                reasons: list[str] = []
                 for signal in sorted(hit_signals, key=lambda item: item.score, reverse=True)[:3]:
                     reasons.extend(signal.reasons[:1])
                 if return_20d <= 25.0 and return_5d <= 12.0:
