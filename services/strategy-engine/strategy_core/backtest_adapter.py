@@ -6,7 +6,7 @@ unavailable until those fields are supplied from a point-in-time snapshot.
 """
 from __future__ import annotations
 
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from strategy_core.strategy_engine import StrategyRegistry, StrategySignalResult
 
@@ -43,6 +43,7 @@ class StrategyBacktestEvaluator:
         bars: Sequence,
         index: int,
         market_state: str = "neutral",
+        parameters: Mapping[str, object] | None = None,
     ) -> StrategySignalResult:
         self.validate_strategy(strategy_key)
         if index < 20 or index >= len(bars):
@@ -77,6 +78,7 @@ class StrategyBacktestEvaluator:
             ],
             "quote": quote,
             "market_state": market_state,
+            "strategy_params": dict(parameters or {}),
         }
         results = self.registry.evaluate(symbol, [strategy_key], context)
         if len(results) != 1:
