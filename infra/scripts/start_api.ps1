@@ -80,15 +80,23 @@ foreach ($candidate in $candidates) {
         $python = $candidate
         break
     }
-    & $candidate -c "import importlib.util,sys; sys.exit(0 if importlib.util.find_spec('akshare') else 1)" 2>$null
+    $importCheck = & $candidate -c "import akshare; print('AkShare', getattr(akshare, '__version__', 'version unknown'))" 2>&1
     if ($LASTEXITCODE -eq 0) {
         $python = $candidate
+        $akshareImportReport = ($importCheck -join "`n")
         break
+    } else {
+        Write-Host "AkShare 导入失败: $candidate" -ForegroundColor Yellow
+        Write-Host ($importCheck -join "`n") -ForegroundColor DarkYellow
     }
 }
-if (-not $python) { $python = $fallbackPython }
+if (-not $python -and $Mock) { $python = $fallbackPython }
 if (-not $python) {
-    Write-Error "未找到仓库内的虚拟环境，请先执行：powershell -File infra/scripts/dev_bootstrap.ps1"
+    if (-not $fallbackPython) {
+        Write-Error "未找到仓库内的虚拟环境，请先执行：powershell -File infra/scripts/dev_bootstrap.ps1"
+    } else {
+        Write-Error "找到 Python 虚拟环境，但 AkShare 无法成功导入。请在目标环境安装依赖：`n& `"$fallbackPython`" -m pip install -r `"$apiDir\requirements.txt`"`n安装完成后重新运行本脚本。"
+    }
     exit 1
 }
 
