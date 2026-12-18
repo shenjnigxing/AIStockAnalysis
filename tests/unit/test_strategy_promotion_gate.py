@@ -141,3 +141,13 @@ def test_recommendation_service_does_not_fallback_when_registry_is_unseeded():
         service = RecommendationService(UnitOfWork(session))
         assert service._enabled_strategy_keys() == []
     engine.dispose()
+
+
+def test_validation_report_rejects_overlapping_folds_and_trial_count_mismatch():
+    report = _valid_report()
+    report["folds"][1]["test_start"] = "2021-03-01"
+    assert "测试区间重叠" in validation_report_issue(report)
+
+    report = _valid_report()
+    report["parameter_search_trials"] = 99
+    assert "试验总数" in validation_report_issue(report)
