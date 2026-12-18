@@ -17,6 +17,9 @@ REQUIRED_VALIDATION_METRICS = (
     "benchmark_return",
 )
 REQUIRED_COST_FIELDS = ("commission", "stamp_tax", "slippage", "market_impact_bps")
+MIN_PROMOTION_TRAIN_BARS = 252
+MIN_PROMOTION_TEST_BARS = 63
+MIN_PROMOTION_HOLDOUT_BARS = 126
 
 
 def _metrics_issue(metrics: Any, label: str) -> str | None:
@@ -90,6 +93,10 @@ def validation_report_issue(report: Mapping[str, Any]) -> str | None:
             value = fold.get(field)
             if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
                 return f"第{index}折 {field} 缺失或无效"
+        if fold["train_bars"] < MIN_PROMOTION_TRAIN_BARS:
+            return f"第{index}折训练样本不足{MIN_PROMOTION_TRAIN_BARS}根"
+        if fold["test_bars"] < MIN_PROMOTION_TEST_BARS:
+            return f"第{index}折样本外测试不足{MIN_PROMOTION_TEST_BARS}根"
         fold_trial_total += fold["parameter_trials"]
         issue = _metrics_issue(fold.get("metrics"), f"第{index}折样本外")
         if issue:
@@ -102,6 +109,8 @@ def validation_report_issue(report: Mapping[str, Any]) -> str | None:
         or holdout["bars"] <= 0
     ):
         return "最终 holdout 样本缺失"
+    if holdout["bars"] < MIN_PROMOTION_HOLDOUT_BARS:
+        return f"最终 holdout 样本不足{MIN_PROMOTION_HOLDOUT_BARS}根"
     try:
         holdout_start = date.fromisoformat(str(holdout["start"]))
         holdout_end = date.fromisoformat(str(holdout["end"]))
