@@ -52,6 +52,7 @@ export default async function RecommendationsPage() {
                         <strong>{item.score.toFixed(1)}</strong>
                       </div>
                       <p>{item.reasons.slice(0, 2).join("；") || "暂无明确命中理由"}</p>
+                      {item.hit_strategies.length > 0 ? <div className="recommendationProfileSignals"><span>命中：{item.hit_strategies.slice(0, 3).map((signal) => signal.name).join("、")}</span></div> : null}
                       <div className="recommendationProfileSignals">
                         <span>5日 {item.return_5d.toFixed(1)}%</span>
                         <span>20日 {item.return_20d.toFixed(1)}%</span>
