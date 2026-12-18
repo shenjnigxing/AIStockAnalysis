@@ -47,9 +47,17 @@ function resultSummary(result?: Record<string, unknown>): string {
   const rows = typeof result.rows === "number" ? result.rows : null;
   const symbols = typeof result.symbols === "number" ? result.symbols : null;
   const failed = Array.isArray(result.failed_symbols) ? result.failed_symbols.length : null;
+  const source = typeof result.source_provider === "string" ? result.source_provider : "";
+  const sourceLabels: Record<string, string> = {
+    sina: "新浪",
+    tencent: "腾讯",
+    eastmoney: "东方财富",
+    mock: "模拟数据"
+  };
   const parts: string[] = [];
   if (rows !== null) parts.push(`更新 ${rows} 条`);
   if (symbols !== null) parts.push(`${symbols} 只证券`);
+  if (source) parts.push(`来源：${sourceLabels[source] ?? source}`);
   if (failed !== null && failed > 0) parts.push(`${failed} 只失败`);
   return parts.length ? parts.join(" · ") : "任务已返回结果";
 }
@@ -94,7 +102,7 @@ export default async function DataCenterPage() {
           <h1>数据中心</h1>
           <p>统一管理行情同步、证券主数据与数据质量。</p>
         </div>
-        <div className="dataCenterUpdated"><span className={marketProvider === "mock" ? "dataStatus status-running" : "dataStatus"}>{marketProvider === "mock" ? "模拟行情 · 演示模式" : marketProvider === "akshare" ? "AkShare 真实数据源配置" : `行情源：${marketProvider}`}</span><span>每 20 秒自动刷新</span></div>
+        <div className="dataCenterUpdated"><span className={marketProvider === "mock" ? "dataStatus status-running" : "dataStatus"}>{marketProvider === "mock" ? "模拟行情 · 演示模式" : marketProvider === "akshare" ? "AkShare 接入 · 实际来源见同步记录" : `行情源：${marketProvider}`}</span><span>每 20 秒自动刷新</span></div>
       </div>
       <AutoRefresh intervalSeconds={20} />
       <PageStateBanner state={pageState} detail={pageState === "ready" ? "数据服务连接正常" : "部分数据暂不可用，请检查数据服务状态"} />
