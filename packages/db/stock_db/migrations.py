@@ -196,6 +196,33 @@ MIGRATIONS: tuple[Migration, ...] = (
             "ALTER TABLE strategy_definitions ADD COLUMN validation_report_json TEXT NOT NULL DEFAULT '{}'",
         ),
     ),
+    Migration(
+        14,
+        "add_point_in_time_security_snapshots",
+        (
+            """
+            CREATE TABLE IF NOT EXISTS security_pit_snapshots (
+                id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                symbol VARCHAR(16) NOT NULL,
+                trade_date DATE NOT NULL,
+                security_name VARCHAR(128) NOT NULL DEFAULT '',
+                is_st BOOLEAN,
+                industry_standard VARCHAR(64) NOT NULL DEFAULT '',
+                industry_code VARCHAR(64) NOT NULL DEFAULT '',
+                industry_name VARCHAR(128) NOT NULL DEFAULT '',
+                total_market_cap FLOAT,
+                float_market_cap FLOAT,
+                source_as_of_date DATE,
+                source_provider VARCHAR(32) NOT NULL DEFAULT 'unknown',
+                upstream_provider VARCHAR(32) NOT NULL DEFAULT 'unknown',
+                ingested_at DATETIME NOT NULL,
+                CONSTRAINT uq_security_pit_symbol_date UNIQUE (symbol, trade_date)
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS ix_security_pit_snapshots_symbol ON security_pit_snapshots (symbol)",
+            "CREATE INDEX IF NOT EXISTS ix_security_pit_snapshots_trade_date ON security_pit_snapshots (trade_date)",
+        ),
+    ),
 )
 
 LATEST_VERSION = max(item.version for item in MIGRATIONS)
