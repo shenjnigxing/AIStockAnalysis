@@ -101,7 +101,7 @@ def test_strategy_definitions_start_disabled_and_can_only_be_promoted_with_valid
         assert definitions
         assert all(item.validation_status == "disabled" for item in definitions)
 
-        with pytest.raises(ValueError, match="至少3折"):
+        with pytest.raises(ValueError, match="不足3折"):
             service.set_validation_status(
                 "platform_breakout",
                 "passed",
