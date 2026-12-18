@@ -29,6 +29,10 @@
 .PARAMETER NoReload
   Disable source watching and serve until interrupted.
 
+.PARAMETER Python
+  Explicit Python executable. Otherwise .venv and .venv311 are checked,
+  preferring an environment where AkShare can be imported.
+
 .EXAMPLE
   pwsh -File infra/scripts/start_api.ps1
 
@@ -39,7 +43,8 @@ param(
     [int]$Port = 8000,
     [string]$BindAddress = "127.0.0.1",
     [switch]$Mock,
-    [switch]$NoReload
+    [switch]$NoReload,
+    [string]$Python = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -51,23 +56,45 @@ $apiDir = Join-Path $repoRoot "apps\api"
 # ------------------------------------------------------------------
 # 1. pick the interpreter
 # ------------------------------------------------------------------
-$candidates = @(
-    (Join-Path $repoRoot "apps\api\.venv311\Scripts\python.exe"),
-    (Join-Path $repoRoot "apps\api\.venv\Scripts\python.exe")
-)
+$candidates = @()
+if ($Python) {
+    if (-not (Test-Path $Python)) {
+        Write-Error "指定的 Python 不存在：$Python"
+        exit 1
+    }
+    $candidates = @((Resolve-Path $Python).Path)
+} else {
+    # The current Windows workflow uses .venv; .venv311 remains supported.
+    $candidates = @(
+        (Join-Path $repoRoot "apps\api\.venv\Scripts\python.exe"),
+        (Join-Path $repoRoot "apps\api\.venv311\Scripts\python.exe")
+    ) | Where-Object { Test-Path $_ }
+}
+
 $python = $null
+$fallbackPython = $null
 foreach ($candidate in $candidates) {
-    if (Test-Path $candidate) {
+    if (-not (Test-Path $candidate)) { continue }
+    if (-not $fallbackPython) { $fallbackPython = $candidate }
+    if ($Mock) {
+        $python = $candidate
+        break
+    }
+    & $candidate -c "import importlib.util,sys; sys.exit(0 if importlib.util.find_spec('akshare') else 1)" 2>$null
+    if ($LASTEXITCODE -eq 0) {
         $python = $candidate
         break
     }
 }
+if (-not $python) { $python = $fallbackPython }
 if (-not $python) {
     Write-Error "未找到仓库内的虚拟环境，请先执行：pwsh -File infra/scripts/dev_bootstrap.ps1"
     exit 1
 }
 
 Write-Host "使用解释器: $python" -ForegroundColor Cyan
+& $python -c "import sys; print('Python版本:', sys.version.split()[0]); print('解释器:', sys.executable)"
+if ($LASTEXITCODE -ne 0) { Write-Error "解释器无法执行：$python"; exit 1 }
 
 # ------------------------------------------------------------------
 # 2. make every source root importable without installing the package
@@ -85,19 +112,13 @@ $env:PYTHONPATH = ($pythonPaths -join [IO.Path]::PathSeparator)
 # ------------------------------------------------------------------
 # 3. preflight
 # ------------------------------------------------------------------
-& $python -c "import sys; print(sys.executable)"
-if ($LASTEXITCODE -ne 0) {
-    Write-Error "解释器无法执行：$python"
-    exit 1
-}
-
 if ($Mock) {
     $env:MARKET_DATA_PROVIDER = "mock"
     Write-Host "行情数据源: mock（确定性演示数据）" -ForegroundColor Yellow
 } else {
     & $python -c "import importlib.util,sys; sys.exit(0 if importlib.util.find_spec('akshare') else 1)"
     if ($LASTEXITCODE -ne 0) {
-        Write-Warning "当前解释器无法导入 akshare；真实行情同步会失败。请执行：pwsh -File infra/scripts/dev_bootstrap.ps1"
+        Write-Warning "当前选中的解释器无法导入 akshare；真实行情同步会失败。请安装依赖，或通过 -Python 指定已安装 AkShare 的解释器。"
     } else {
         Write-Host "行情数据源: akshare（真实数据可用）" -ForegroundColor Green
     }
