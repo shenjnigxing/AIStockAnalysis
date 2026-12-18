@@ -200,6 +200,13 @@ def _daily_tencent(ak: Any, symbol: str, start: str, end: str) -> Any:
     return fn(symbol=f"{market_prefix(symbol)}{symbol}", start_date=start, end_date=end, adjust="")
 
 
+def _minute_sina(ak: Any, symbol: str, start: str, end: str) -> Any:
+    fn, _ = _resolve(ak, "stock_zh_a_hist_min_sina")
+    if fn is None:
+        raise AttributeError("akshare 未提供新浪分钟线接口 stock_zh_a_hist_min_sina")
+    return fn(symbol=f"{market_prefix(symbol)}{symbol}", period="1", adjust="")
+
+
 def _minute_eastmoney(ak: Any, symbol: str, start: str, end: str) -> Any:
     fn, _ = _resolve(ak, "stock_zh_a_hist_min_em")
     if fn is None:
@@ -218,26 +225,27 @@ class Upstream:
 #: Upstreams are tried in this order; the first one that answers wins.
 UPSTREAMS: tuple[Upstream, ...] = (
     Upstream(
-        name="eastmoney",
-        fetchers={
-            "master": lambda ak, s, st, en: _spot_eastmoney(ak),
-            "daily": lambda ak, s, st, en: _daily_eastmoney(ak, s, st, en),
-            "realtime": lambda ak, s, st, en: _spot_eastmoney(ak),
-            "minute": lambda ak, s, st, en: _minute_eastmoney(ak, s, st, en),
-        },
-    ),
-    Upstream(
         name="sina",
         fetchers={
             "master": lambda ak, s, st, en: _spot_sina(ak),
             "daily": lambda ak, s, st, en: _daily_sina(ak, s, st, en),
             "realtime": lambda ak, s, st, en: _spot_sina(ak),
+            "minute": lambda ak, s, st, en: _minute_sina(ak, s, st, en),
         },
     ),
     Upstream(
         name="tencent",
         fetchers={
             "daily": lambda ak, s, st, en: _daily_tencent(ak, s, st, en),
+        },
+    ),
+    Upstream(
+        name="eastmoney",
+        fetchers={
+            "master": lambda ak, s, st, en: _spot_eastmoney(ak),
+            "daily": lambda ak, s, st, en: _daily_eastmoney(ak, s, st, en),
+            "realtime": lambda ak, s, st, en: _spot_eastmoney(ak),
+            "minute": lambda ak, s, st, en: _minute_eastmoney(ak, s, st, en),
         },
     ),
 )
@@ -290,8 +298,15 @@ class AkshareMarketDataAdapter:
             "若提示限流或连接被关闭，请稍后重试，并检查本机代理与网络设置。"
         )
 
-    def _attempt(self, kind: str, symbol: str = "", start: str = "", end: str = "") -> tuple[Any, str]:
-        """Run the fetch against every upstream until one answers."""
+    def _attempt(
+        self,
+        kind: str,
+        symbol: str = "",
+        start: str = "",
+        end: str = "",
+        accept: Callable[[Any], bool] | None = None,
+    ) -> tuple[Any, str]:
+        """Run the fetch against every upstream until one answers and validates."""
         if self._ak is None:
             raise RuntimeError(self._missing_dependency_message())
 
@@ -303,6 +318,8 @@ class AkshareMarketDataAdapter:
                 time.sleep(interval)
             try:
                 frame = upstream.fetchers[kind](self._ak, symbol, start, end)
+                if accept is not None and not accept(frame):
+                    raise ValueError("返回数据为空或不覆盖请求的时间范围")
             except Exception as exc:
                 failures.append(f"{upstream.name}: {type(exc).__name__}: {exc}")
                 logger.warning(
@@ -456,7 +473,13 @@ class AkshareMarketDataAdapter:
 
         start = start_date.strftime("%Y%m%d")
         end = end_date.strftime("%Y%m%d")
-        frame, upstream = self._attempt("daily", symbol=symbol, start=start, end=end)
+        frame, upstream = self._attempt(
+            "daily",
+            symbol=symbol,
+            start=start,
+            end=end,
+            accept=lambda data: data is not None and not data.empty,
+        )
         if frame is None or frame.empty:
             return []
         columns = list(frame.columns)
@@ -513,7 +536,25 @@ class AkshareMarketDataAdapter:
 
         start = start_time.strftime("%Y-%m-%d %H:%M:%S")
         end = end_time.strftime("%Y-%m-%d %H:%M:%S")
-        frame, upstream = self._attempt("minute", symbol=symbol, start=start, end=end)
+        def covers_requested_range(data: Any) -> bool:
+            if data is None or data.empty:
+                return False
+            time_column = _find_column(data.columns, MINUTE_COLUMNS, "bar_time")
+            if time_column is None:
+                return False
+            for value in data[time_column].tolist():
+                bar_time = _to_datetime(value)
+                if bar_time is not None and start_time <= bar_time <= end_time:
+                    return True
+            return False
+
+        frame, upstream = self._attempt(
+            "minute",
+            symbol=symbol,
+            start=start,
+            end=end,
+            accept=covers_requested_range,
+        )
         if frame is None or frame.empty:
             return []
         columns = list(frame.columns)
@@ -527,7 +568,7 @@ class AkshareMarketDataAdapter:
         rows: list[dict] = []
         for _, row in frame.iterrows():
             bar_time = _to_datetime(row[time_col])
-            if bar_time is None:
+            if bar_time is None or not (start_time <= bar_time <= end_time):
                 continue
             rows.append(
                 {
