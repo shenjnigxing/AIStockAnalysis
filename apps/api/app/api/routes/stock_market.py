@@ -1,7 +1,7 @@
 """Stock chart data endpoints backed by persisted or explicitly adjusted market data."""
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 
