@@ -7,7 +7,7 @@ API：apps/api/app/api/routes/backtest.py
 Schema：apps/api/app/schemas/backtest.py  
 持久化：BacktestJob、ResearchDataSnapshot、BacktestReport、BacktestTrade、BacktestEquityCurve、BacktestCompareRecord。
 
-当前引擎为单标的、只做多的确定性日线回测。它不是通用的模型训练、组合回测或自动参数寻优框架。
+当前引擎为单标的、只做多的确定性日线回测。默认仍使用兼容的 MA5/MA20 动量信号；请求显式传入 `strategy_key` 时，使用策略注册表适配器逐日生成入场信号。它不是组合回测或自动参数寻优框架。
 
 ## 2. 默认历史门槛
 
@@ -130,8 +130,8 @@ POST /api/backtest/run 请求字段：
 
 调用方必须传入来自已验证不可变快照的 bars，以及保持 T 日收盘产生信号、T+1 日开盘成交语义的评估器。该模块不自行读取行情、不生成行情、不修改既有快照，也不改变执行器的 756 根正式历史门槛。
 
-**集成状态：验证内核已强化来源和执行证据门禁；BacktestService 已在普通回测报告中输出 cost_assumptions，但 Walk-forward 仍未接入真实回测评估器、API 持久化报告和自动策略晋级。** 在这些接线和端到端测试完成前，不得将任何策略标记为已通过样本外验证。
+**集成状态：策略注册表的技术指标战法已可通过 `strategy_key` 接入单次回测；Walk-forward 尚未接入真实参数搜索、逐折回测编排、验证报告持久化和自动策略晋级。** 在这些接线和端到端测试完成前，不得将任何策略标记为已通过样本外验证。
 
 ## 12. 明确未实现
 
-当前仍没有 BacktestService/API 持久化报告与真实参数搜索器的集成、策略注册表晋级门禁、多股票组合资金分配和组合级滑点、point-in-time 股票池/行业/市值/财务快照、完整历史停牌与涨跌停数据、盘口级执行仿真、排队和部分成交。验证内核尚未接入业务闭环，不能用“新增模块”声称策略已经完成样本外验证。
+当前仍没有 BacktestService/API 持久化报告与真实参数搜索器的集成、策略注册表晋级门禁、多股票组合资金分配和组合级滑点、point-in-time 股票池/行业/市值/财务快照、完整历史停牌与涨跌停数据、盘口级执行仿真、排队和部分成交。验证内核尚未接入业务闭环，不能用“新增模块”声称策略已经完成样本外验证。\n\n## 13. 策略注册表回测适配器（增量）\n\n- API 请求可指定 `strategy_key`；省略时继续使用原 MA5/MA20 兼容策略，不改变既有任务行为。\n- `StrategyBacktestEvaluator` 每个交易日只接收截至当日收盘的 bars 前缀，返回该策略的 `hit`；成交仍由既有 T+1 开盘撮合器执行，止损/止盈/MA20 趋势退出规则不变。\n- Job 参数和 provenance 记录策略 key 与 evaluator 版本，避免不同战法共用一个模糊版本号。\n- `vwap_reversion`、资金流、事件、龙虎榜、回购等依赖外部证据的战法，在相应 PIT 日快照接入前明确拒绝回测，不把缺失字段当作 0。\n- 当前 `market_state` 是请求级静态输入，默认 neutral；不能将其误认为逐日历史市场状态。Walk-forward 集成时必须换成每个决策日的 PIT 市场状态序列，或固定 neutral 做独立实验。\n
