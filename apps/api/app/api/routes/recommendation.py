@@ -9,6 +9,7 @@ from app.api.deps import get_uow
 from app.schemas.market import RecommendationRunRequest
 from stock_common.json_utils import loads_json_list
 from stock_db.repositories.unit_of_work import UnitOfWork
+from recommendation_core.profiles import RecommendationProfileService
 
 router = APIRouter()
 
@@ -84,6 +85,14 @@ def recommendation_history(uow: UnitOfWork = Depends(get_uow)) -> dict:
 @router.get("/history")
 def recommendation_history_alias(uow: UnitOfWork = Depends(get_uow)) -> dict:
     return recommendation_history(uow)
+
+
+@router.get("/profiles")
+def recommendation_profiles(uow: UnitOfWork = Depends(get_uow)) -> dict:
+    """Return independent preference-aware strategy profile rankings."""
+    latest_run = uow.recommendation_runs.latest()
+    market_state = latest_run.market_state if latest_run is not None else "neutral"
+    return RecommendationProfileService(uow).run(market_state=market_state, limit=8)
 
 
 @router.get("/{symbol}")
