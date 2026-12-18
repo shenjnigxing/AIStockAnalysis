@@ -15,6 +15,7 @@ from stock_db.repositories.backtest import (
     BacktestJobRepository,
     BacktestReportRepository,
     BacktestTradeRepository,
+    ResearchDataSnapshotRepository,
 )
 from stock_db.repositories.market import (
     DailyBarRepository,
@@ -102,6 +103,7 @@ class UnitOfWork:
         self.recommendations = RecommendationResultRepository(session)
         self.recommendation_snapshots = RecommendationSnapshotRepository(session)
 
+        self.research_data_snapshots = ResearchDataSnapshotRepository(session)
         self.backtest_jobs = BacktestJobRepository(session)
         self.backtest_reports = BacktestReportRepository(session)
         self.backtest_trades = BacktestTradeRepository(session)
