@@ -31,6 +31,7 @@ def strategy_list(uow: UnitOfWork = Depends(get_uow)) -> dict:
                 "strategy_name": row.strategy_name,
                 "category": row.category,
                 "enabled": row.enabled,
+                "validation_status": row.validation_status,
                 "version": row.version,
             }
             for row in rows
@@ -49,6 +50,8 @@ def strategy_detail(strategy_key: str, uow: UnitOfWork = Depends(get_uow)) -> di
         "category": row.category,
         "default_params": loads_json(row.default_params),
         "enabled": row.enabled,
+        "validation_status": row.validation_status,
+        "validation_report": loads_json(row.validation_report_json),
     }
 
 
