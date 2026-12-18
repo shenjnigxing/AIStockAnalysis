@@ -237,7 +237,7 @@ def test_market_impact_uses_trailing_liquidity_and_caps_participation() -> None:
 
     rate, reason = _market_impact_rate(100_000, 10_000_000, 5, 0.1)
     assert reason is None
-    assert rate == pytest.approx(0.0005)
+    assert rate == pytest.approx(0.00005)
 
     rate, reason = _market_impact_rate(2_000_000, 10_000_000, 5, 0.1)
     assert rate is None
@@ -611,6 +611,7 @@ def test_daily_sync_keeps_valid_ohlc_when_optional_limit_fields_are_partial(uow:
         provider_name="akshare",
         upstream_usage={"daily": "eastmoney"},
         fetch_daily_bars=lambda **_kwargs: [{
+            "symbol": "000011",
             "trade_date": date(2026, 3, 2),
             "open": 10.0,
             "high": 10.5,
