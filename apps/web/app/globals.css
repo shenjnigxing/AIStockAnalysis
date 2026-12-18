@@ -1856,3 +1856,5 @@ button, .actionButton, .primaryLink {
 .marketOverviewDisclaimer { margin: 12px 2px 0; color: var(--muted, #929ba6); font-size: 11px; line-height: 1.6; }
 @media (max-width: 1050px) { .marketOverviewGrid { grid-template-columns: 1fr 1fr; } .marketBreadthCard { grid-column: span 2; } }
 @media (max-width: 680px) { .marketOverviewGrid { grid-template-columns: 1fr; } .marketBreadthCard { grid-column: auto; } .marketOverviewCard { padding: 18px; } .marketOverviewFoot { flex-direction: column; } }
+
+.marketQuoteTime { display: block; margin-top: 3px; color: var(--muted, #929ba6); font-size: 10px; font-weight: 400; }
