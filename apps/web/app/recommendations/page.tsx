@@ -18,11 +18,16 @@ function riskTagLabel(tag: string): string {
     short_term_overheat: "短期涨幅过快，存在获利回吐压力",
     high_ma_deviation: "股价明显偏离20日均线，回归风险增加",
     insufficient_history: "可用历史数据不足，判断可靠性有限",
-    low_liquidity: "流动性偏低，买卖价差和成交冲击需留意"
+    low_liquidity: "流动性偏低，买卖价差和成交冲击需留意",
+    high_volatility: "近期价格振幅偏高，需控制仓位并防范快速回撤",
+    weak_volume_support: "成交量低于近期均值，当前上涨缺少量能确认",
+    missing_daily_history: "缺少足够日线历史，趋势和风险判断可信度下降",
+    turnover_overheat: "成交额显著高于近期均值，短线交易拥挤风险上升",
+    invalid_quote: "行情价格无效，当前数据不应用于交易判断"
   };
   if (labels[normalized]) return labels[normalized];
   const volatility = normalized.match(/^volatility[_:](\d+(?:\.\d+)?)$/);
-  if (volatility) return "波动率指标为 " + volatility[1] + "，数值越高代表近期价格起伏越大";
+  if (volatility) return "近10个交易日平均日振幅约 " + volatility[1] + "%（每日最高价与最低价之差 ÷ 收盘价的均值），不是年化波动率；数值越高代表日内波动越大";
   return "存在其他风险因素，建议结合具体指标和历史走势核验";
 }
 
