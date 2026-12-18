@@ -184,20 +184,25 @@ def test_backtest_fills_buy_at_next_session_open_and_records_signal(uow: UnitOfW
                 low=min(open_price, close) - 0.2,
                 close=close,
                 volume=1000,
-                amount=close * 1000,
+                amount=10_000_000,
                 source_provider="mock",
+                is_suspended=False,
+                limit_up_price=100.0,
+                limit_down_price=0.01,
+                limit_rule_source="unit-test",
+                limit_rule_version="unit-test-v1",
             )
         )
     uow.commit()
 
-    job = BacktestService(uow).run({
+    job = BacktestService(uow, min_bars=21).run({
         "symbol": "000002",
         "name": "next-open-fill",
         "commission": 0,
         "slippage": 0,
         "position_limit": 0.3,
     })
-    trades = BacktestService(uow).trades(job.id)
+    trades = BacktestService(uow, min_bars=21).trades(job.id)
     buy = next(trade for trade in trades if trade.side == "buy")
 
     assert buy.trade_time.date() == start + timedelta(days=21)
@@ -228,7 +233,7 @@ def test_backtest_does_not_force_liquidate_or_fill_final_bar_signal(uow: UnitOfW
         )
     uow.commit()
 
-    service = BacktestService(uow)
+    service = BacktestService(uow, min_bars=21)
     job = service.run({"symbol": "000003", "name": "final-signal-pending"})
     trades = service.trades(job.id)
     report = service.report(job.id)
@@ -267,7 +272,7 @@ def test_backtest_uses_immutable_snapshot_and_records_provenance(uow: UnitOfWork
         )
     uow.commit()
 
-    service = BacktestService(uow)
+    service = BacktestService(uow, min_bars=21)
     first_job = service.run({"symbol": "000004", "name": "snapshot-first"})
     first_snapshot = uow.research_data_snapshots.get(first_job.data_snapshot_id)
     assert first_snapshot is not None
@@ -345,12 +350,71 @@ def test_backtest_runs_on_persisted_provider_matched_bars(uow: UnitOfWork) -> No
         )
     uow.commit()
 
-    job = BacktestService(uow).run({"symbol": "000001", "name": "unit-bt"})
-    report = BacktestService(uow).report(job.id)
+    job = BacktestService(uow, min_bars=21).run({"symbol": "000001", "name": "unit-bt"})
+    report = BacktestService(uow, min_bars=21).report(job.id)
     assert report is not None
-    metrics = BacktestService(uow).report_detail(job.id)["metrics"]
+    metrics = BacktestService(uow, min_bars=21).report_detail(job.id)["metrics"]
     for key in ("total_return", "sharpe", "max_drawdown", "win_rate", "total_trades"):
         assert key in metrics
+
+
+def test_backtest_default_history_gate_is_756_bars(uow: UnitOfWork) -> None:
+    from backtest_core.backtest import BacktestService, MIN_BARS
+
+    assert MIN_BARS == 756
+    start = date(2022, 1, 1)
+    for offset in range(755):
+        price = 10.0 + offset * 0.001
+        uow.session.add(
+            DailyBar(
+                symbol="000009",
+                trade_date=start + timedelta(days=offset),
+                open=price,
+                high=price + 0.1,
+                low=price - 0.1,
+                close=price,
+                volume=1000,
+                amount=100_000,
+                source_provider="mock",
+            )
+        )
+    uow.commit()
+
+    with pytest.raises(ConflictError, match="至少需要 756 条"):
+        BacktestService(uow).run({"symbol": "000009", "name": "below-default-gate"})
+
+
+def test_backtest_allows_756_bars_and_marks_execution_limits_unverified(uow: UnitOfWork) -> None:
+    from backtest_core.backtest import BacktestService
+    from stock_common.json_utils import loads_json
+
+    start = date(2022, 1, 1)
+    for offset in range(756):
+        price = 10.0 + offset * 0.001
+        uow.session.add(
+            DailyBar(
+                symbol="000010",
+                trade_date=start + timedelta(days=offset),
+                open=price,
+                high=price + 0.1,
+                low=price - 0.1,
+                close=price,
+                volume=1000,
+                amount=100_000,
+                source_provider="mock",
+            )
+        )
+    uow.commit()
+
+    service = BacktestService(uow)
+    job = service.run({"symbol": "000010", "name": "default-gate-accepted"})
+    report = service.report(job.id)
+    assert report is not None
+    metrics = loads_json(report.metrics_json, default={})
+    assert metrics["execution_constraints_verified"] is False
+    assert metrics["unknown_price_limit_bars"] == 756
+    assert metrics["unknown_suspension_bars"] == 756
+    assert metrics["total_trades"] == 0
 
 
 # ----------------------------------------------------------------------
