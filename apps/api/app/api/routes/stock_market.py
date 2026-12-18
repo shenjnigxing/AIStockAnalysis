@@ -138,7 +138,7 @@ def stock_chart(
     rows = list(reversed(uow.daily_bars.recent(symbol, provider, limit=1200)))
     source = provider
     upstream_error = ""
-    if not rows and provider != "mock":
+    if len(rows) < 30 and provider != "mock":
         adapter = AkshareMarketDataAdapter()
         try:
             fetched = adapter.fetch_daily_bars(
