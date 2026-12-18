@@ -162,6 +162,8 @@ def stock_chart(
         if rows and source == provider
         else "已从上游获取日线数据；月K由日线聚合生成。"
         if rows
+        else "当前为模拟行情模式，尚无该标的日线数据。"
+        if provider == "mock"
         else f"暂未取得该标的日线数据。{upstream_error or '请检查行情数据源或在数据中心同步日线。'}"
     )
     return {
