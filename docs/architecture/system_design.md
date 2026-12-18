@@ -198,7 +198,7 @@ RiskService.evaluate_order
 
 ## 10. 数据库与迁移
 
-ORM 模型在 packages/db/stock_db/models.py，迁移在 packages/db/stock_db/migrations.py。当前 MIGRATIONS 最新版本为 13。启动时 init_db() 先创建 metadata 中不存在的表，再按 MIGRATIONS 版本顺序执行未应用迁移并写入 schema_migrations。
+ORM 模型在 packages/db/stock_db/models.py，迁移在 packages/db/stock_db/migrations.py。当前 MIGRATIONS 最新版本为 14。启动时 init_db() 先创建 metadata 中不存在的表，再按 MIGRATIONS 版本顺序执行未应用迁移并写入 schema_migrations。
 
 添加字段时至少修改 ORM model、迁移、Repository、业务 service、API schema、测试和文档。不要只改 models.py。
 
