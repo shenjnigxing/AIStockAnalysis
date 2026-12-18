@@ -23,7 +23,7 @@ from stock_common.json_utils import loads_json
 from stock_config.settings import settings
 from stock_db.repositories.unit_of_work import UnitOfWork
 from strategy_core.backtest_adapter import StrategyBacktestEvaluator
-from walk_forward import WalkForwardConfig, run_walk_forward_validation
+from backtest_core.walk_forward import WalkForwardConfig, run_walk_forward_validation
 
 
 class WalkForwardBacktestService:
