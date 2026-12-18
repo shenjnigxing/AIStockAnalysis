@@ -223,10 +223,12 @@ data/           runtime state: database and backups
 
 - The system never fabricates market data. If AkShare fails, the job fails
   and records why.
-- A backtest refuses to run with fewer than 21 persisted daily bars for the
-  symbol and the active provider.
-- The LLM explains and arbitrates. It never produces the recommendation
-  score and it never places an order.
+- A formal backtest requires at least 756 persisted raw daily bars by default.
+  Unknown historical suspension / price-limit metadata blocks affected fills
+  and can mark the job degraded; the system never fabricates those rules.
+- The LLM does not replace the quant score or place orders. The current
+  OpenAI-compatible explainer can adjust the final blended score by at most
+  +/-4; the Mock explainer always returns zero adjustment.
 - The mock broker never contacts a real account. The East Money adapter is a
   placeholder that reports itself as not ready.
 - Kill switch, grey-trading limits and a mandatory manual acknowledgement
