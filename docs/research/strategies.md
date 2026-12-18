@@ -1,0 +1,96 @@
+# 策略引擎与战法目录
+
+## 1. 模块构成
+
+源码：
+- services/strategy-engine/strategy_core/strategy_engine.py：统一特征、打分函数、StrategyRegistry；
+- services/strategy-engine/strategy_core/strategy_service.py：定义初始化、启停、参数版本和信号持久化；
+- apps/api/app/api/routes/strategy.py：HTTP 接口。
+
+策略不直接连接数据库，也不持有券商对象。输入为 symbol + context，输出统一 StrategySignalResult。
+
+## 2. 统一信号结构
+
+StrategySignalResult 包含 symbol、strategy_key、hit、score、confidence、reasons、risk_tags、feature_snapshot、market_fit_score 和 conflict_tags。
+
+hit 与 score 是不同概念：分数可以有高低，但只有达到 hit_threshold 才算命中。Profile 推荐准入和综合推荐使用 hit 状态筛选，而不是只看 score 高低。
+
+## 3. 共享特征构建
+
+_build_features(context) 整理：
+- 最新价格、开高低、涨跌幅、昨收；
+- MA5、MA10、MA20、MA60；
+- 量比、成交额比；
+- 趋势强度、前 20 日收盘压力位突破幅度；
+- 5 日动量、近 10 日区间；
+- 上下影线、实体和回撤比例；
+- MACD 柱及前一根柱；
+- VWAP 偏离；
+- 换手、主力净流入、大单净流入；
+- 事件、龙虎榜、回购和业绩增速输入。
+
+调用方只提供 context 中真实可得字段。未提供的资金、事件和换手字段会使用默认值，不代表这些事件不存在。推荐方案当前不会凭空生成事件或资金流证据。
+
+## 4. 当前 20 个内置战法
+
+| key | 名称 | 分类 | 风险级别 |
+|---|---|---|---|
+| first_board_breakout | 首板打板 | emotion | high |
+| second_board_follow | 二板接力 | emotion | high |
+| broken_board_recover | 炸板回封 | emotion | high |
+| platform_breakout | 平台突破 | trend | medium |
+| volume_breakout | 放量突破 | trend | medium |
+| n_shape_breakout | N 字突破 | trend | medium |
+| macd_second_cross | MACD 二次金叉 | volume_price | medium |
+| vwap_reversion | VWAP 回归 | volume_price | medium |
+| main_fund_inflow | 主力净流入增强 | fund | high |
+| event_catalyst | 公告催化 | event | medium |
+| reverse_wrap_board | 反包板 | emotion | high |
+| dragon_return | 龙回头 | emotion | high |
+| golden_phoenix_limitup | 金凤凰涨停 | emotion | high |
+| low_volume_pullback | 缩量回踩 | trend | medium |
+| ma_bullish_align | 均线多头排列 | trend | medium |
+| ma_expand | 均线粘合发散 | trend | medium |
+| amount_expand | 成交额放大 | volume_price | medium |
+| lhb_resonance | 龙虎榜游资共振 | fund | high |
+| large_order_netbuy | 大单净买入 | fund | medium |
+| buyback_support | 回购增持 | event | low |
+
+规则实现分别是 _score_xxx() 函数，STRATEGY_SPECS 将 key、名称、分类、风险级别和 evaluator 绑定。新增规则时应同步更新测试和本表。
+
+## 5. 市场状态适配
+
+HeuristicStrategy._market_fit_factor() 按 category 和 market_state 乘以适配因子。emotion、trend 在弱势或恐慌市场中折扣更明显；fund、event 等类别有各自矩阵。
+
+当前 hit_threshold 默认 60；panic 状态下 emotion/trend 使用特殊阈值 64。市场状态来自调用方，不是行情系统自动推导出的指数状态。使用不准确的 market_state 会改变策略排序。
+
+## 6. 策略生命周期
+
+StrategyService.ensure_definitions() 首次使用时将内置 STRATEGY_SPECS 实例化到 strategy_definitions，默认 enabled=True、version=1.0.0。
+
+支持 list_definitions、get_definition、toggle、update_params、param_history、evaluate 和 evaluate_batch。
+
+**重要实现边界：当前 update_params() 会保存 default_params、version 和 StrategyParamVersion 历史，但 StrategyRegistry.evaluate() 的启发式公式并未读取这些 params_json。** 因此“参数版本可保存”不等于“参数已经动态控制打分”。不要承诺任意参数调整都实时改变策略行为；真正接入参数驱动前，需给 StrategyBase/evaluator 定义明确参数协议并增加端到端测试。
+
+RecommendationService 和 RecommendationProfileService 会读取 strategy_definitions 的启用状态。尚无定义记录时使用内置策略；有定义但全部禁用时，不回退到默认 enabled。
+
+## 7. API
+
+- GET /api/strategy/list
+- GET /api/strategy/{strategy_key}
+- POST /api/strategy/evaluate
+- POST /api/strategy/toggle
+- POST /api/strategy/params/update
+
+/evaluate 接收 StrategyEvaluateRequest，其中 context 由调用方提供。批量评估应复用同一上下文口径。
+
+## 8. 新增策略检查清单
+
+- 使用共享特征，不在策略里重复实现不同口径的 MA/量比；
+- 规定缺失数据行为，不用未经核验的 0 伪装成真实数据；
+- evaluator 说明命中理由和风险标签；
+- hit_threshold 与市场状态关系经过测试；
+- feature_snapshot 包含复核该信号所需的关键输入；
+- 加策略注册表测试、边界值测试；
+- 在 strategy_service 和 API 层验证持久化行为；
+- 若参数可调，测试证明参数确实进入 evaluator，而不只是保存入库。

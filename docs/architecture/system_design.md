@@ -1,348 +1,226 @@
-# System Design
+# 系统架构与设计约束
 
-This document describes the architecture the code actually implements.
-It is the reference for where a change belongs.
+## 1. 系统定位
 
-## 1. Design principles
+AIStockAnalysis 是一个本地优先的 A 股研究平台，覆盖行情同步、候选筛选、策略信号、推荐解释、历史回测、仿真交易、风险控制、券商适配和研究复盘。它是研究与辅助决策工具，不承诺收益。
 
-The product rules come first, and they are enforced in code:
+工程原则：
+1. 风险优先：模拟和实盘委托都必须调用统一风险引擎。
+2. 仿真优先：默认券商为 Mock；真实券商能力必须通过独立适配器显式实现。
+3. 数据可追溯：数据行记录数据提供方和上游，研究任务保存输入快照与来源信息。
+4. 不造数据：上游失败、行情不完整、历史不足或执行规则不可验证时，返回失败、降级或拒绝，不伪造行情和成交。
+5. 解释优先：候选、策略和推荐保留理由、风险标签、特征快照及审计信息。
+6. 层次隔离：HTTP、业务逻辑、数据库和共享基础设施分层，依赖只向下。
 
-1. **Risk before return.** Every order, simulated or live, passes the same
-   risk engine. Nothing reaches a broker without a recorded decision.
-2. **Simulation before live.** The live channel is a thin adapter on top of
-   the same order structures the simulation uses.
-3. **Rules over instinct.** Strategies are pluggable, parameterised and
-   versioned, so a "feeling" can be turned into a testable rule.
-4. **Explainability over black boxes.** A recommendation carries its reasons,
-   its risk tags and the counter arguments. The LLM only explains; it never
-   produces the score.
-5. **No invented data.** When a data provider fails, the system fails closed.
-   It never substitutes a synthetic price for a real one, and a backtest
-   refuses to run without enough persisted history.
+## 2. 技术栈
 
-## 2. Layering
+| 层 | 技术 | 主要目录 |
+|---|---|---|
+| Web | Next.js App Router、React、TypeScript | apps/web |
+| HTTP API | FastAPI、Pydantic | apps/api/app |
+| 领域服务 | Python 服务包 | services/* |
+| ORM / Repository | SQLAlchemy 2.x | packages/db |
+| 配置 | dataclass + 环境变量 + .env | packages/config |
+| 共享内核 | 时钟、异常、枚举、JSON 工具 | packages/common |
+| 审计日志 | logging、请求上下文、审计写入 | packages/logger |
+| 外部行情 | AkShare 统一适配层和多个公开上游 | services/data-ingest |
+| 数据库 | SQLite 默认，可使用 PostgreSQL | packages/db |
 
-The dependency rule is strictly downward. Nothing below ever imports
-something above it.
+仓库通过根目录 pyproject.toml 将多个源目录安装成一个 Python distribution。开发环境通常执行 pip install -e ".[dev]"，而不是分别安装每个 service。
 
-`text
-┌──────────────────────────────────────────────────────────────┐
-│ apps/web            Next.js UI (server components + PWA)    │  presentation
-├──────────────────────────────────────────────────────────────┤
-│ apps/api/app        routers, pydantic schemas, DI, errors   │  transport
-├──────────────────────────────────────────────────────────────┤
-│ services/*          domain logic (9 service packages)       │  domain
-├──────────────────────────────────────────────────────────────┤
-│ packages/db         ORM models, migrations, repositories    │  persistence
-├──────────────────────────────────────────────────────────────┤
-│ packages/common     clock, errors, enums, json helpers      │  shared kernel
-│ packages/config     the only reader of the environment      │
-│ packages/contracts  cross-boundary data shapes              │
-│ packages/logger     logging and the audit trail             │
-└──────────────────────────────────────────────────────────────┘
-`
+## 3. 分层依赖规则
 
-The rule is machine-checked. `tests/unit/test_architecture.py` fails the
-build if a service imports `app.*`, if a package imports a higher layer,
-if a wildcard import reappears, if a route handler contains SQL, or if a
-deprecated clock call returns.
-
-### Why the models live in packages/db
-
-Originally the ORM models lived in `apps/api/app/db`, which meant the
-domain services had to import the HTTP application to reach the database.
-That inversion made the services impossible to use or test on their own.
-Moving the models into a shared `stock_db` package breaks the cycle:
-services depend on the schema, and the schema depends on nothing.
-
-## 3. Directory layout
-
-`text
-stock-assistant/
-├─ apps/
-│  ├─ api/app/
-│  │  ├─ api/routes/       # one module per API group
-│  │  ├─ api/deps.py       # session, unit of work, API token
-│  │  ├─ core/             # settings shim, request context, error handlers
-│  │  ├─ db/               # compatibility re-exports of stock_db
-│  │  ├─ schemas/          # pydantic request/response models
-│  │  ├─ container.py      # the composition root
-│  │  └─ main.py           # app factory, middleware, lifespan
-│  └─ web/                 # Next.js app router
-├─ packages/
-│  ├─ common/stock_common/     # clock, errors, enums, json helpers
-│  ├─ config/stock_config/     # typed environment settings
-│  ├─ contracts/stock_contracts/
-│  ├─ logger/stock_logger/     # logging + audit
-│  └─ db/stock_db/             # models, session, migrations, repositories
-├─ services/
-│  ├─ data-ingest/         # AkShare adapter, incremental sync
-│  ├─ screener/            # candidate pool and Top100
-│  ├─ strategy-engine/     # strategy rules and lifecycle
-│  ├─ recommendation-engine/ # fusion, levels, LLM explanation
-│  ├─ backtest-engine/     # metrics and equity curve
-│  ├─ paper-trading/       # simulation account and matching engine
-│  ├─ broker-adapter/      # broker abstraction, mock and placeholder
-│  ├─ risk-engine/         # pre-trade policy, kill switch
-│  └─ notification-service/ # notifications, settings, wizard, replay, admin
-├─ tests/
-│  ├─ unit/                # architecture invariants and pure logic
-│  └─ e2e/                 # Playwright browser tests
-├─ docs/
-├─ infra/
-├─ data/                   # runtime state: database, backups
-└─ pyproject.toml          # one installable distribution
-`
-
-The whole repository is a single Python distribution. `pip install -e .`
-maps every package to its directory, so `import stock_db`,
-`import screener_core` and `import app` all work from anywhere.
-
-## 4. Request path
-
-`text
-browser
-  │  fetch
-  ▼
-Next.js server component ──► apps/api/app/api/routes/<group>.py
-                                    │  1. pydantic validation
-                                    │  2. auth (optional API token)
-                                    ▼
-                              app.container.<service>(uow)
-                                    │  3. domain rules
-                                    ▼
-                              UnitOfWork ──► repositories ──► stock_db
-                                    │  4. transaction + audit
-                                    ▼
-                              response envelope / error envelope
-`
-
-Handlers do three things: validate, delegate, serialise. Every SQL
-statement in the system lives in a repository under
-`packages/db/stock_db/repositories/`.
-
-### The unit of work
-
-`UnitOfWork` groups every repository that shares one database session. It
-is the only object a service receives, so a service can never accidentally
-run a query outside a transaction.
-
-`python
-class DataSyncService:
-    def __init__(self, uow: UnitOfWork) -> None:
-        self.uow = uow
-`
-
-### Errors
-
-Domain code raises `stock_common.errors.DomainError` subclasses
-(`ValidationError`, `NotFoundError`, `ConflictError`,
-`UnauthorizedError`, `RiskRejectedError`, `ProviderError`). The HTTP
-layer maps them onto status codes and one error envelope:
-
-`json
-{"error": {"code": "risk_rejected", "message": "..."}, "request_id": "..."}
-`
-
-A request identifier is generated or taken from the `X-Request-ID` header,
-returned in the response header and stamped into every audit entry written
-during the request.
-
-## 5. Time and the trading day
-
-Every timestamp is naive UTC and is produced by
-`stock_common.clock.utcnow()`. Mixing naive and aware datetimes is what
-made the original daily counters wrong, so there is exactly one clock.
-
-Business days follow the market timezone:
-
-`python
-from stock_common.clock import trading_day, is_trading_session
-
-trading_day()      # the Asia/Shanghai calendar date
-is_trading_session()  # inside 09:30-11:30 or 13:00-15:00 CST
-`
-
-Using UTC to decide "today" puts every trade placed between 00:00 and
-08:00 CST on the previous business day. The risk counters that reset daily
-(single-day loss limit, daily trade count) now use the market day.
-
-## 6. Data synchronisation
-
-`text
-adapter (AkShare | mock)
-   │  rows
+~~~text
+apps/web
+   │ HTTP / Next.js server fetch
    ▼
-validate  ── invalid rows ──► data_quality_issues
-   │  valid rows
+apps/api/app
+   │ 路由、Pydantic 校验、依赖注入、序列化
    ▼
-upsert on (symbol, trade_date)          # idempotent
-   │
+services/*
+   │ 业务规则、策略和流程
    ▼
-checkpoint per (job_type, scope_key)    # resumable
-`
+packages/db / common / config / contracts / logger
+   │ 持久化、共享能力、配置和审计
+   ▼
+SQLite / PostgreSQL / 外部数据源
+~~~
 
-The provider is explicit. `MARKET_DATA_PROVIDER=akshare` uses the real
-endpoints and fails closed on error. `MARKET_DATA_PROVIDER=mock` uses
-deterministic fixtures for demos and tests. Every persisted row carries
-`source_provider`, so switching providers can never mix two histories in
-one screen or one backtest.
+边界规则：
+- apps/api/app/api/routes 只做参数校验、调用服务、序列化；不得写 SQL。
+- apps/api/app/container.py 是组合根，负责构建领域服务。
+- services/* 只依赖共享包、数据库 UnitOfWork 和允许的领域包；不能导入 app.*。
+- packages/* 不依赖 services/* 或 app.*。
+- 所有环境变量读取集中在 packages/config/stock_config/settings.py。
+- 所有 SQLAlchemy 查询和写入封装在 packages/db/stock_db/repositories。
+- 依赖方向与禁用模式由 tests/unit/test_architecture.py 检查。
 
-## 7. Strategies and recommendations
+新增功能应放在最低且合适的层级。不要把业务判断写进路由，也不要为了复用而让 packages 反向依赖 service。
 
-A strategy turns a market context into a uniform signal:
+## 4. 一次 HTTP 请求的生命周期
 
-`text
-symbol, strategy_key, hit, score, confidence,
-reasons, risk_tags, feature_snapshot, market_fit_score, conflict_tags
-`
+1. FastAPI 收到请求。
+2. attach_request_id 中间件从 X-Request-ID 读取请求标识；没有则生成 UUID，并将其放入审计上下文。
+3. 根 api_router 执行 require_api_token。只有 API_TOKEN 非空时才强制认证。
+4. get_db 创建请求级 SQLAlchemy Session。
+5. get_uow 将 Session 包装成 UnitOfWork，暴露业务所需 Repository。
+6. 路由使用 app.container 获取服务实例，并调用领域方法。
+7. service 通过 UnitOfWork 的 Repository 查询或写入数据。
+8. service 控制 commit / rollback 并写审计记录。
+9. 路由输出 JSON；异常处理器把 DomainError 映射到统一错误响应。
+10. 中间件在响应头返回 X-Request-ID。
 
-The registry holds 20 rules across five categories (emotion, trend,
-volume-price, fund, event). Each rule scores from a shared feature set, so
-a new rule only has to express its own weights.
+错误响应结构以 apps/api/app/core/errors.py 为准，包含 error.code、error.message、request_id；不要在前端依赖 SQLAlchemy 原始异常文本。
 
-The recommendation engine consumes exactly one coherent screener snapshot
-and one quote snapshot, both from the active provider. Scoring follows the
-product specification:
+## 5. Unit of Work 与事务
 
-`text
-total_score = quant_score - risk_score + llm_score_adjustment
-`
+UnitOfWork 位于 packages/db/stock_db/repositories/unit_of_work.py。它接收一个 Session，在构造时创建证券主数据、日线、实时行情、同步任务、候选、策略、推荐、回测、仿真、风控、通知、复盘及系统配置等 Repository。
 
-Levels are A (act), B (watch), C (research), D (avoid). The LLM may move
-the score by at most 4 points, and every LLM failure degrades to a clearly
-labelled deterministic fallback.
+常用接口：
+- UnitOfWork.for_session(session)：使用请求生命周期中的 Session。
+- UnitOfWork.create()：独立创建 Session。
+- commit / rollback / flush / refresh / close：控制事务和对象状态。
 
-## 8. Risk and the live channel
+领域服务依赖 UnitOfWork，而不是自己创建数据库连接。若一次业务需要多个表一起变化，应在同一 UoW 事务范围内操作。
 
-`RiskService.evaluate_order` returns a decision, the rules that fired and
-the estimated exposure. The levels are:
+注意：一些领域方法会主动 commit，例如风险评估会保存 RiskEvent 和 replay record；调用方不能假设 service 调用后事务仍未提交。
 
-| Level | Meaning |
-| --- | --- |
-| `hard_reject` | the order cannot proceed (kill switch, insufficient cash, position limit) |
-| `manual_review` | it needs an explicit human acknowledgement |
-| `soft_warning` | it proceeds with a warning |
-| `monitor_only` | recorded for later review |
+## 6. 时间语义
 
-Rules cover funds, position concentration, order behaviour, the trading
-session, the recommendation level and the loss streak. The kill switch
-hard-rejects every order while it is enabled.
+统一时钟位于 packages/common/stock_common/clock.py：
+- 数据库存储时间使用 naive UTC，由 utcnow() 生成。
+- 市场日期按 Asia/Shanghai 计算，使用 trading_day()。
+- 连续竞价窗口为 09:30–11:30、13:00–15:00（中国标准时间）。
+- session_phase() 会识别开盘前、上午、午休、下午、闭市和周末。
+- 周末由时钟本身识别；交易所节假日需依赖 trading_calendar 表，不可只根据星期推断。
 
-The live channel adds a grey-trading mode: a symbol allow-list, a
-block-list, a notional cap, an explicit per-strategy allow-list and a
-default of manual confirmation. A live order that needs manual review is
-parked in `previewed` and never reaches the broker.
+禁止在业务模块直接使用 datetime.utcnow() 或混用 aware/naive 时间戳。跨时区转换只在边界进行。
 
-The broker is an interface with eight methods. The mock broker simulates
-an immediate fill and never contacts a real account. The East Money adapter
-is a deliberate placeholder that reports itself as not ready, so the system
-refuses to trade rather than failing halfway through.
+## 7. 主要业务链路
 
-## 9. Simulation matching
+### 7.1 研究链路
 
-The matching engine implements the documented limit rules:
+~~~text
+证券主数据 / 交易日历 / 实时行情
+            │
+            ▼
+       研究域 Universe
+            │
+            ▼
+       历史日线同步
+            │
+            ▼
+      Screener 候选池
+            │
+            ▼
+       Strategy Registry
+            │
+            ▼
+    Recommendation / Profiles
+            │
+            ▼
+       推荐结果与快照
+~~~
 
-- a buy fills when `market_price <= limit_price`
-- a sell fills when `market_price >= limit_price`
-- slippage is applied to the execution price
-- buys are rounded to whole board lots
+标准一键入口是 POST /api/pipeline/run。各步骤持久化状态、耗时、详情和指标。
 
-If no market price is available the order stays pending. The simulation
-never invents a fill price. Positions, cash and the asset snapshot are
-updated together, and the daily P&L is marked against the latest known
-price relative to the previous market day.
+### 7.2 回测链路
 
-## 10. Persistence and migrations
+~~~text
+active-provider raw daily bars
+          │
+          ▼
+OHLC / history / adjustment gate
+          │
+          ▼
+canonical snapshot JSON + SHA-256
+          │
+          ▼
+next-session-open execution replay
+          │
+          ▼
+A-share constraints + costs + metrics
+          │
+          ▼
+BacktestJob / Report / Trades / Equity
+~~~
 
-Models live in `packages/db/stock_db/models.py`. Migrations are an ordered
-tuple in `packages/db/stock_db/migrations.py`; applied versions are
-recorded in `schema_migrations`. `init_db()` creates missing tables and
-then applies only the pending migrations, so it is safe on every start.
+回测只从研究数据快照执行，不能依赖运行中被后续 upsert 改写的 daily_bars。
 
-The database defaults to `data/stock_assistant.db` inside the repository.
-PostgreSQL is supported through the same `DATABASE_URL` setting.
+### 7.3 交易链路
 
-## 11. Frontend
+~~~text
+order preview
+     │
+     ▼
+RiskService.evaluate_order
+     │
+     ├─ reject
+     ├─ manual_review_required
+     ├─ pass_with_warning
+     └─ pass
+           │
+           ▼
+  paper matching or broker adapter
+           │
+           ▼
+      trade / position / asset
+           │
+           ▼
+     replay + audit record
+~~~
 
-Next.js App Router with server components. Pages fetch through a single
-client in `lib/api.ts`, which applies a timeout and returns a typed
-result instead of throwing, so a page can always render its five states:
-loading, empty, error, partial error and ready.
+实盘渠道还需叠加灰度名单、策略白名单、人工确认和 Broker capabilities 检查。
 
-Write operations go through `app/api/ops/route.ts`, a thin proxy that
-keeps the browser from calling the API cross-origin.
+## 8. 服务模块职责
 
-## 12. Testing
+| 模块 | 源码 | 职责 |
+|---|---|---|
+| 数据接入 | services/data-ingest/data_ingest | AkShare 上游适配、字段标准化、同步任务、质量校验、checkpoint |
+| 候选筛选 | services/screener/screener_core | 最新实时快照上的过滤、打分、风险提示 |
+| 策略引擎 | services/strategy-engine/strategy_core | 统一技术特征、20 个内置启发式战法、信号持久化 |
+| 推荐引擎 | services/recommendation-engine/recommendation_core | 多方案、风险扣分、等级、LLM解释 |
+| 研究流水线 | services/research-pipeline/research_core | 编排数据同步、Universe、筛选、策略和推荐 |
+| 回测 | services/backtest-engine/backtest_core | 数据快照、回放成交、费用和指标 |
+| 仿真交易 | services/paper-trading/paper_trading_core | 限价撮合、现金、持仓和资产账本 |
+| 风控 | services/risk-engine/risk_core | 订单统一预检查、人工复核、熔断 |
+| 券商适配 | services/broker-adapter/broker_adapter_core | Broker 接口、Mock、实盘状态机 |
+| 系统运维 | services/notification-service/notification_core | 通知、设置、初始化、复盘、备份和恢复 |
 
-| Suite | Location | Purpose |
-| --- | --- | --- |
-| Architecture | `tests/unit/test_architecture.py` | layering invariants, no SQL in routes, no wildcard imports, one clock |
-| Clock and config | `tests/unit/test_clock.py`, `test_config.py` | market day, session phases, portable paths |
-| Domain units | `apps/api/tests/test_domain_units.py` | risk rules, matching engine, backtest guard, strategy output, LLM degradation |
-| API contract | `apps/api/tests/test_api_contract.py` | error envelope, request id, token enforcement, OpenAPI |
-| Acceptance | `apps/api/tests/test_module*_acceptance.py` | one suite per product module |
-| Pipeline | `apps/api/tests/test_full_pipeline.py` | data → screen → recommend → backtest → trade → replay |
-| End to end | `tests/e2e/smoke.spec.ts` | every page renders, action panels work |
+## 9. 数据来源与信任边界
 
-## 13. Known limitations
+- MARKET_DATA_PROVIDER=akshare：真实行情路径，适配器按数据类型在 Eastmoney、Sina、Tencent 之间尝试上游。
+- MARKET_DATA_PROVIDER=mock：仅用于本地开发、演示和测试。
+- source_provider 标识系统选择的数据适配器；upstream_provider 标识实际提供数据的上游。
+- daily_bars 保存 adjustment_basis；历史成交回放只接受全部标记为 raw 的数据。
+- 日线执行限制字段缺失不一定使 OHLC 同步失败，但会使对应回测成交被阻断。
+- Mock Broker 不访问真实券商。当前 EastMoneyAdapter 是 not-ready 占位实现。
 
-- The minute-bar adapter reads East Money one-minute candles. Tencent and
-  Sina have no minute-bar endpoint in AkShare, so a minute sync against
-  those upstreams fails instead of fabricating candles.
-- The East Money broker adapter is a skeleton; no private protocol is
-  implemented.
-- There is no scheduler. Synchronisation runs when the user triggers it.
-- Replay has no write-back of the trade result into the recommendation
-  snapshot.
-- The LLM layer supports a single OpenAI-compatible endpoint.
+## 10. 数据库与迁移
 
-## 14. Market data sourcing
+ORM 模型在 packages/db/stock_db/models.py，迁移在 packages/db/stock_db/migrations.py。当前 MIGRATIONS 最新版本为 12。启动时 init_db() 先创建 metadata 中不存在的表，再按 MIGRATIONS 版本顺序执行未应用迁移并写入 schema_migrations。
 
-The AkShare adapter never fabricates a price. Two problems have to be solved
-at the same time.
+添加字段时至少修改 ORM model、迁移、Repository、业务 service、API schema、测试和文档。不要只改 models.py。
 
-**AkShare renames endpoints.** `stock_zh_a_hist` became
-`stock_zh_a_hist_em`, `tool_trade_date_hist_sina` became
-`calendar_trade_date_hist_sina`. Every endpoint is resolved by name with a
-legacy alias, so a pinned AkShare release cannot break the pipeline.
+## 11. 质量门禁
 
-**Upstreams ban the caller.** East Money's push2 server rate limits an IP
-for minutes at a time. The adapter therefore tries three independent
-upstreams — eastmoney, sina, tencent — and keeps the first one that answers.
-The upstream that served the data is recorded on the sync job and on the
-pipeline step.
+GitHub Actions 工作流为 .github/workflows/quality.yml：
+- Python 3.11；
+- 安装根目录 editable distribution；
+- 执行完整 pytest；
+- init_db() 后检查 pending_versions() 为空；
+- Node.js 20 安装 Web 依赖并执行 npm run build。
 
-Each upstream also names its columns differently (Chinese on East Money,
-English on Sina and Tencent), so the adapter normalises every frame into one
-canonical row shape instead of trusting a single schema.
+Makefile 另提供 test-unit、test-api、build-web。Playwright 测试在 tests/e2e，按需本地运行。
 
-A failed fetch raises with the per-upstream diagnostics attached. The mock
-fixtures are used only when `MARKET_DATA_PROVIDER=mock` is selected
-explicitly; a real provider never silently degrades to demo prices.
+## 12. 设计边界
 
-## 15. The research pipeline
+当前不是具备完整生产交易资格的自动量化系统：
+- 没有实证校准的冲击成本模型；
+- 数据源并非所有品种和历史时期都完整提供执行限制数据；
+- 回测是单标的、做多、确定性均线动量规则，不是 walk-forward/多因子模型训练平台；
+- 科技成长行业/市值、行业轮动和事件驱动方案在相关 PIT 数据接入前不可用；
+- Broker 的真实私有协议没有实现；
+- 没有后台定时调度器。
 
-`POST /api/pipeline/run` runs the complete loop in one call.
-
-| Step | What it does |
-| --- | --- |
-| `master` | synchronise the security master |
-| `calendar` | synchronise the trading calendar |
-| `realtime` | store the market snapshot |
-| `universe` | pick the research universe (watchlist, or the most liquid names) |
-| `daily` | download the daily history for the universe only |
-| `screener` | build the candidate pool, restricted to the universe |
-| `strategies` | evaluate the whole strategy catalogue and summarise the hits |
-| `recommendation` | produce the ranked A/B/C/D list |
-
-The universe comes before the history on purpose. The screener restricts
-itself to the universe, so the recommendation never ranks a security that
-has no price history — which is exactly what made every candidate grade D
-before.
-
-Every step records a status, a duration and an error message. A step that
-cannot run is marked `failed`, never faked, and the report states whether a
-recommendation was actually produced (`completed`, `degraded` or `failed`).
-The run is persisted in `research_pipeline_runs`, so the last run survives a
-page reload and is shown on the dashboard and the data centre.
+这些缺口列在 limitations/current_gaps.md。重构不得用模拟数据或 UI 占位掩盖它们。

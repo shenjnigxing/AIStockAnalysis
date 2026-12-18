@@ -1,0 +1,121 @@
+# 回测引擎与研究审计
+
+## 1. 模块定位
+
+核心文件：services/backtest-engine/backtest_core/backtest.py  
+API：apps/api/app/api/routes/backtest.py  
+Schema：apps/api/app/schemas/backtest.py  
+持久化：BacktestJob、ResearchDataSnapshot、BacktestReport、BacktestTrade、BacktestEquityCurve、BacktestCompareRecord。
+
+当前引擎为单标的、只做多的确定性日线回测。它不是通用的模型训练、组合回测或自动参数寻优框架。
+
+## 2. 默认历史门槛
+
+MIN_BARS=756，约三年 A 股交易日数量。Service 默认拒绝不足 756 根日线。构造器允许单元测试注入较小 min_bars，但不能通过 API 请求缩短生产门槛。
+
+策略预热至少 21 根日线；756 是正式历史样本质量门槛。README 和旧运行手册中仍出现的 21 根回测最低门槛已过期，以代码 MIN_BARS=756 为准。
+
+## 3. 价格口径
+
+仅接受所有 bar 的 adjustment_basis 都明确等于 raw：
+- raw：未复权原始行情，执行回放接受；
+- qfq / hfq：拒绝；
+- unknown：拒绝。
+
+原因：复权价序列不是历史真实成交价格，不能用于模拟开盘成交。同步常规日线使用 adjust="" 并标记 raw；若上游口径发生变化，必须同步修改归一化和测试。
+
+## 4. 不可变研究数据快照
+
+每次回测先从 active provider 查询区间日线：
+1. 标准化为 canonical row，包括 OHLCV、amount、provider、调整口径、入库时间、停牌和涨跌停字段；
+2. 校验价格、成交量和成交额为有限值；
+3. 序列化 JSON，sort_keys、固定分隔符、allow_nan=False；
+4. 对完整 JSON 计算 SHA-256；
+5. 使用内容哈希查重并写入 ResearchDataSnapshot；
+6. 再通过 _bars_from_snapshot() 校验哈希并重建 bar 对象；
+7. 后续回测只读快照，不再读取可变 daily_bars。
+
+BacktestJob 记录 snapshot_id、snapshot_sha256、code_commit_sha、strategy_version、cost_model_version。若 SHA-256 不一致，拒绝执行。
+
+历史 bar 缺失 ingested_at 会计入 missing_ingestion_timestamp_count；这不影响读取，但会使 ingestion_provenance_complete / provenance_complete 为 false。快照不可变并不意味着其所有外部来源证据都完整，因此必须同时看 provenance metrics。
+
+## 5. 信号与成交时点
+
+当前策略：
+- MA5 > MA20；
+- 收盘价 > MA5；
+- 5 日动量 > 1%；
+- 空仓时产生买入信号；
+- 持仓后触发止损、止盈或收盘跌破 MA20 时产生卖出信号。
+
+信号使用 t 日收盘可得信息。订单先放入 pending_order，只能在下一根交易日 bar 的 open 成交。
+
+执行模型标记为 signal_after_close_fill_next_session_open。成交明细同时保存 signal_date / signal_price 和 trade_time / price，便于复盘信号与实际执行价格差异。
+
+最后一根 bar 的信号没有下一根开盘价，因此保持 pending，不成交。回测结束时持仓按最后收盘价估值，不使用同日收盘价强制平仓。
+
+## 6. A 股执行限制
+
+_execution_block_reason() 在开盘执行前检查：
+- is_suspended 必须明确；unknown 阻断；
+- 停牌日阻断；
+- 涨停价、跌停价、规则来源和规则版本必须完整；
+- 买入 open >= limit_up_price 阻断；
+- 卖出 open <= limit_down_price 阻断；
+- 卖出 trade_date 必须晚于 entry_date，遵守 T+1。
+
+买入数量按 100 股整数倍向下取整。未知执行规则的 bars 不可用于成交，回测会统计 execution_restriction_counts、unknown_suspension_bars、unknown_price_limit_bars。
+
+如果历史期间任一日停牌或涨跌停元数据未知，execution_constraints_verified 为 false，任务状态为 degraded，performance_status=degraded_execution_constraints_unknown。此时指标不能作为已验证的可成交收益。
+
+## 7. 成交成本和容量限制
+
+默认参数：
+- initial_cash：1,000,000；
+- commission：0.03%，最低 5 元；
+- stamp_tax：2023-08-28 起默认 0.05%，卖出侧；
+- slippage：0.08%；
+- market_impact_bps：5 bps；
+- max_participation_rate：10%；
+- position_limit：30%；
+- stop_loss：6%；
+- take_profit：14%。
+
+若回测起始日期早于 2023-08-28，必须由调用方显式给 stamp_tax，避免套用当前税率到历史区间。override 是本次运行统一费率，不是分时段历史费率表。
+
+市场冲击使用前 20 个交易日平均成交额：
+- 前 20 日缺失或任何一日成交额无效：liquidity_history_unknown；
+- 单笔名义金额超过历史平均成交额 × max_participation_rate：participation_limit_exceeded；
+- 冲击率 = impact_bps / 10000 × sqrt(order_notional / trailing_average_turnover)。
+
+每次成交在开盘价基础上叠加滑点和冲击。该模型是简化估计，不是盘口回放或实证校准。费用模型未覆盖所有券商、交易所和特殊品种收费细节；报告必须展示成本模型版本和参数。
+
+## 8. 指标口径
+
+报告当前提供：total_return、annual_return、benchmark_return、excess_return、max_drawdown、volatility、downside_volatility、sharpe、sortino、calmar、win_rate、pnl_ratio、turnover、avg_holding_days、total_trades、ending_cash、ending_market_value、ending_equity、pending_orders_at_end、unfilled_order_count、execution_restriction_counts、execution_constraints_verified、market_impact_cost、slippage_cost、cost_impact、capacity_hint、research_provenance。
+
+年化按 252 个交易日计算。Sharpe/Sortino/Calmar 当前为简化比率公式，需谨慎解释无交易样本、极低波动和小样本情形。benchmark_return 当前用所选单标的首尾收盘价计算，不应称为宽基指数基准。
+
+## 9. API 请求参数
+
+POST /api/backtest/run 请求字段：
+- name、type、symbol、start_date、end_date；
+- initial_cash；
+- position_limit；
+- commission、stamp_tax；
+- slippage；
+- market_impact_bps；
+- max_participation_rate；
+- stop_loss、take_profit。
+
+主要查询：GET /api/backtest/jobs、GET /api/backtest/report/{job_id}、GET /api/backtest/report/{job_id}/detail、GET /api/backtest/trades/{job_id}、GET /api/backtest/equity/{job_id}、POST /api/backtest/compare。
+
+## 10. 版本与重构要求
+
+改变特征、策略、标准化或成本公式时必须更新 NORMALIZATION_VERSION、STRATEGY_VERSION、COST_MODEL_VERSION、参数快照、回测报告中的 provenance、对应的回归测试和文档。
+
+不允许对旧任务静默套用新公式。需要比较不同算法时创建不同任务并明确版本。
+
+## 11. 明确未实现
+
+当前没有 walk-forward 多折训练/测试、独立封存的最终 holdout、多股票组合资金分配和组合级滑点、point-in-time 股票池/行业/市值/财务快照、完整历史停牌与涨跌停数据、盘口级执行仿真、排队和部分成交。不能用“756 根数据 + 单次回测”声称完成样本外验证。

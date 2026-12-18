@@ -169,6 +169,19 @@ curl -X POST localhost:8000/api/recommendation/run  -H 'Content-Type: applicatio
 curl -X POST localhost:8000/api/pipeline/run        -H 'Content-Type: application/json' -d '{"market_state":"neutral","top_n":20}'
 `
 
+
+## 技术文档
+
+完整实现文档已按模块拆分，入口见 [docs/README.md](docs/README.md)。
+
+重点文档：
+- [系统架构与代码地图](docs/architecture/system_design.md) · [代码定位地图](docs/architecture/repository_map.md)
+- [行情接入与数据质量](docs/data/market_data.md) · [研究流水线](docs/research/pipeline.md)
+- [筛选器](docs/research/screener.md) · [策略引擎](docs/research/strategies.md) · [推荐引擎](docs/research/recommendations.md)
+- [回测审计](docs/research/backtesting.md) · [API 参考](docs/api/endpoints.md)
+- [数据库 Schema](docs/schemas/overview.md) · [开发运行](docs/runbooks/dev_runbook.md)
+- [测试体系](docs/quality/testing.md) · [恢复手册](docs/runbooks/recovery.md)
+
 ## Docker
 
 `bash
