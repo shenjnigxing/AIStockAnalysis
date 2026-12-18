@@ -165,6 +165,11 @@ export function StockChart({ symbol }: { symbol: string }) {
     return (value: number) => bottom - (value - min) / (max - min) * (bottom - top);
   };
   const priceValues = visible.flatMap((bar, i) => [bar.low, bar.high, ...(showBoll ? [visibleIndicators.bollLower[i], visibleIndicators.bollUpper[i]].filter((v): v is number => v !== null) : [])]);
+  const priceMin = priceValues.length ? Math.min(...priceValues) : 0;
+  const priceMax = priceValues.length ? Math.max(...priceValues) : 1;
+  const pricePadding = Math.max((priceMax - priceMin) * 0.08, 0.0001);
+  const priceScaleMin = priceMin - pricePadding;
+  const priceScaleMax = priceMax + pricePadding;
   const priceY = makeScale(priceValues.length ? priceValues : [0, 1], 24, 235);
   const volumeTop = 252, volumeBottom = 310;
   const maxVolume = Math.max(1, ...visible.map(b => b.volume));
@@ -301,7 +306,7 @@ export function StockChart({ symbol }: { symbol: string }) {
             <text x={LEFT+8} y={volumeTop+13} fontSize="10" fill="#7d8c98">成交量 VOL</text>
             {showVolume && visible.map((bar,i)=><rect key={`vol-${bar.time}`} x={x(i)-Math.max(1,PLOT_WIDTH/visible.length*.26)} y={volumeBottom-bar.volume/maxVolume*(volumeBottom-volumeTop-18)} width={Math.max(2,PLOT_WIDTH/visible.length*.52)} height={bar.volume/maxVolume*(volumeBottom-volumeTop-18)} fill={bar.close>=bar.open?"#d65b5b":"#159777"} opacity=".68"/>)}
             {panelPositions.map(renderPanel)}
-            {visibleCrosshairX !== null && <g pointerEvents="none"><line x1={visibleCrosshairX} x2={visibleCrosshairX} y1="16" y2={svgHeight-20} stroke="#596f80" strokeDasharray="4 3" strokeWidth="1"/><rect x={Math.max(LEFT,Math.min(WIDTH-RIGHT-76,visibleCrosshairX-38))} y="2" width="76" height="15" rx="3" fill="#324b60"/><text x={Math.max(LEFT+38,Math.min(WIDTH-RIGHT-38,visibleCrosshairX))} y="13" textAnchor="middle" fontSize="9" fill="#fff">{selected?.time?.slice(0,10) || ""}</text>{crosshairY !== null && <><line x1={LEFT} x2={WIDTH-RIGHT} y1={crosshairY} y2={crosshairY} stroke="#596f80" strokeDasharray="4 3" strokeWidth="1"/><rect x="1" y={Math.max(18,Math.min(220,crosshairY-8))} width={LEFT-8} height="16" rx="3" fill="#324b60"/><text x={LEFT-12} y={Math.max(29,Math.min(231,crosshairY+3))} textAnchor="end" fontSize="9" fill="#fff">{(Math.max(...priceValues)-(crosshairY-24)/211*(Math.max(...priceValues)-Math.min(...priceValues))).toFixed(2)}</text></>}</g>}
+            {visibleCrosshairX !== null && <g pointerEvents="none"><line x1={visibleCrosshairX} x2={visibleCrosshairX} y1="16" y2={svgHeight-20} stroke="#596f80" strokeDasharray="4 3" strokeWidth="1"/><rect x={Math.max(LEFT,Math.min(WIDTH-RIGHT-76,visibleCrosshairX-38))} y="2" width="76" height="15" rx="3" fill="#324b60"/><text x={Math.max(LEFT+38,Math.min(WIDTH-RIGHT-38,visibleCrosshairX))} y="13" textAnchor="middle" fontSize="9" fill="#fff">{selected?.time?.slice(0,10) || ""}</text>{crosshairY !== null && <><line x1={LEFT} x2={WIDTH-RIGHT} y1={crosshairY} y2={crosshairY} stroke="#596f80" strokeDasharray="4 3" strokeWidth="1"/><rect x="1" y={Math.max(18,Math.min(220,crosshairY-8))} width={LEFT-8} height="16" rx="3" fill="#324b60"/><text x={LEFT-12} y={Math.max(29,Math.min(231,crosshairY+3))} textAnchor="end" fontSize="9" fill="#fff">{(priceScaleMax-(crosshairY-24)/211*(priceScaleMax-priceScaleMin)).toFixed(2)}</text></>}</g>}
             <text x={LEFT} y={svgHeight-5} fontSize="10" fill="#8996a2">{visible[0]?.time.slice(0,10)}</text><text x={WIDTH-RIGHT} y={svgHeight-5} textAnchor="end" fontSize="10" fill="#8996a2">{visible[visible.length-1]?.time.slice(0,10)}</text>
           </svg>
         </div>
