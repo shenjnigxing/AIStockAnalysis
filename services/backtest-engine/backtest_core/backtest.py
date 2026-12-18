@@ -105,9 +105,85 @@ class BacktestService:
         total_trade_days = max(1, len(bars))
 
         closes = [bar.close for bar in bars]
+        pending_order: dict | None = None
+        unfilled_order_count = 0
+
         for index, bar in enumerate(bars):
+            current_open = float(bar.open)
             current_close = float(bar.close)
             benchmark_curve.append(current_close)
+
+            # A signal is created after the previous session closes. It can
+            # only be filled at this session's open, never at the signal close.
+            order = pending_order
+            pending_order = None
+            if order is not None:
+                signal_date = order["signal_date"]
+                signal_price = float(order["signal_price"])
+                if order["side"] == "buy":
+                    exec_price = current_open * (1 + slippage_rate)
+                    order_cash = float(order["order_cash"])
+                    buy_qty = int(order_cash / max(exec_price, 1e-6) // 100 * 100)
+                    if buy_qty > 0:
+                        gross = buy_qty * exec_price
+                        commission = max(5.0, gross * commission_rate)
+                        total_cost = gross + commission
+                        if total_cost <= cash:
+                            cash -= total_cost
+                            quantity += buy_qty
+                            avg_price = exec_price
+                            turnover_amount += gross
+                            fee_total += commission
+                            self.uow.session.add(
+                                BacktestTrade(
+                                    job_id=job.id,
+                                    symbol=symbol,
+                                    side="buy",
+                                    price=round(exec_price, 4),
+                                    quantity=buy_qty,
+                                    trade_time=datetime.combine(bar.trade_date, datetime.min.time()),
+                                    signal_date=signal_date,
+                                    signal_price=round(signal_price, 4),
+                                )
+                            )
+                        else:
+                            unfilled_order_count += 1
+                    else:
+                        unfilled_order_count += 1
+                elif order["side"] == "sell" and quantity > 0:
+                    exec_price = current_open * (1 - slippage_rate)
+                    gross = quantity * exec_price
+                    commission = max(5.0, gross * commission_rate)
+                    stamp = gross * stamp_tax_rate
+                    net = gross - commission - stamp
+                    pnl = net - quantity * avg_price
+                    cash += net
+                    turnover_amount += gross
+                    fee_total += commission + stamp
+                    if pnl >= 0:
+                        win_trades += 1
+                    else:
+                        loss_trades += 1
+                    trade_profits.append(pnl)
+                    total_holding_days += holding_days
+                    self.uow.session.add(
+                        BacktestTrade(
+                            job_id=job.id,
+                            symbol=symbol,
+                            side="sell",
+                            price=round(exec_price, 4),
+                            quantity=quantity,
+                            trade_time=datetime.combine(bar.trade_date, datetime.min.time()),
+                            signal_date=signal_date,
+                            signal_price=round(signal_price, 4),
+                        )
+                    )
+                    quantity = 0
+                    avg_price = 0.0
+                    holding_days = 0
+                else:
+                    unfilled_order_count += 1
+
             ma5 = mean(closes[max(0, index - 4): index + 1])
             ma20 = mean(closes[max(0, index - 19): index + 1])
             momentum = (
@@ -116,6 +192,8 @@ class BacktestService:
                 else 0.0
             )
 
+            # Signals use information available at this close. Orders remain
+            # pending until the next available bar's open.
             signal_buy = quantity == 0 and index >= 20 and current_close > ma5 > ma20 and momentum > 0.01
             stop_by_loss = quantity > 0 and current_close <= avg_price * (1 - stop_loss)
             stop_by_gain = quantity > 0 and current_close >= avg_price * (1 + take_profit)
@@ -123,59 +201,18 @@ class BacktestService:
             signal_sell = stop_by_loss or stop_by_gain or trend_break
 
             if signal_buy:
-                order_cash = (cash + quantity * current_close) * position_limit
-                exec_price = current_close * (1 + slippage_rate)
-                buy_qty = int(order_cash / max(exec_price, 1e-6) // 100 * 100)
-                if buy_qty > 0:
-                    gross = buy_qty * exec_price
-                    commission = max(5.0, gross * commission_rate)
-                    total_cost = gross + commission
-                    if total_cost <= cash:
-                        cash -= total_cost
-                        quantity += buy_qty
-                        avg_price = exec_price
-                        turnover_amount += gross
-                        fee_total += commission
-                        self.uow.session.add(
-                            BacktestTrade(
-                                job_id=job.id,
-                                symbol=symbol,
-                                side="buy",
-                                price=round(exec_price, 4),
-                                quantity=buy_qty,
-                                trade_time=datetime.combine(bar.trade_date, datetime.min.time()),
-                            )
-                        )
-
+                pending_order = {
+                    "side": "buy",
+                    "signal_date": bar.trade_date,
+                    "signal_price": current_close,
+                    "order_cash": (cash + quantity * current_close) * position_limit,
+                }
             elif signal_sell and quantity > 0:
-                exec_price = current_close * (1 - slippage_rate)
-                gross = quantity * exec_price
-                commission = max(5.0, gross * commission_rate)
-                stamp = gross * stamp_tax_rate
-                net = gross - commission - stamp
-                pnl = net - quantity * avg_price
-                cash += net
-                turnover_amount += gross
-                fee_total += commission + stamp
-                if pnl >= 0:
-                    win_trades += 1
-                else:
-                    loss_trades += 1
-                trade_profits.append(pnl)
-                total_holding_days += holding_days
-                self.uow.session.add(
-                    BacktestTrade(
-                        job_id=job.id,
-                        symbol=symbol,
-                        side="sell",
-                        price=round(exec_price, 4),
-                        quantity=quantity,
-                        trade_time=datetime.combine(bar.trade_date, datetime.min.time()),
-                    )
-                )
-                quantity = 0
-                avg_price = 0.0
-                holding_days = 0
+                pending_order = {
+                    "side": "sell",
+                    "signal_date": bar.trade_date,
+                    "signal_price": current_close,
+                }
 
             if quantity > 0:
                 holding_days += 1
@@ -188,40 +225,14 @@ class BacktestService:
             )
             self.uow.session.add(equity_point)
 
-        if quantity > 0:
-            final_close = float(bars[-1].close)
-            exec_price = final_close * (1 - slippage_rate)
-            gross = quantity * exec_price
-            commission = max(5.0, gross * commission_rate)
-            stamp = gross * stamp_tax_rate
-            net = gross - commission - stamp
-            pnl = net - quantity * avg_price
-            cash += net
-            turnover_amount += gross
-            fee_total += commission + stamp
-            if pnl >= 0:
-                win_trades += 1
-            else:
-                loss_trades += 1
-            trade_profits.append(pnl)
-            total_holding_days += holding_days
-            self.uow.session.add(
-                BacktestTrade(
-                    job_id=job.id,
-                    symbol=symbol,
-                    side="sell",
-                    price=round(exec_price, 4),
-                    quantity=quantity,
-                    trade_time=datetime.combine(bars[-1].trade_date, datetime.min.time()),
-                )
-            )
-            quantity = 0
-            # The final equity point must include forced-liquidation slippage.
-            if equity_curve:
-                equity_curve[-1] = round(cash, 2)
-                equity_point.equity = round(cash, 2)
+        # A signal on the final bar has no following open and therefore stays
+        # unfilled. Open positions are marked to the final close, not forcibly
+        # liquidated using a same-day close that was not an executable order.
+        pending_orders_at_end = int(pending_order is not None)
+        ending_market_value = quantity * float(bars[-1].close)
+        ending_equity = cash + ending_market_value
 
-        total_return = (cash - init_cash) / max(init_cash, 1e-6)
+        total_return = (ending_equity - init_cash) / max(init_cash, 1e-6)
         benchmark_return = (
             (benchmark_curve[-1] - benchmark_curve[0]) / max(benchmark_curve[0], 1e-6)
             if len(benchmark_curve) >= 2
@@ -265,6 +276,12 @@ class BacktestService:
             "turnover": round(turnover_amount / max(init_cash, 1e-6), 4),
             "avg_holding_days": round((total_holding_days / max(total_trades, 1)), 2),
             "total_trades": total_trades,
+            "ending_cash": round(cash, 2),
+            "ending_market_value": round(ending_market_value, 2),
+            "ending_equity": round(ending_equity, 2),
+            "pending_orders_at_end": pending_orders_at_end,
+            "unfilled_order_count": unfilled_order_count,
+            "execution_model": "signal_after_close_fill_next_session_open",
             "slippage_impact": round(slippage_rate, 4),
             "cost_impact": round(fee_total / max(init_cash, 1e-6), 4),
             "capacity_hint": (
