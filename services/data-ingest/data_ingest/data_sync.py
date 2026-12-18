@@ -255,6 +255,11 @@ class DataSyncService:
                         # The normal daily endpoints request adjust="" (raw/unadjusted).
                         "adjustment_basis": "raw",
                         "ingested_at": ingested_at,
+                        "is_suspended": row.get("is_suspended"),
+                        "limit_up_price": row.get("limit_up_price"),
+                        "limit_down_price": row.get("limit_down_price"),
+                        "limit_rule_source": row.get("limit_rule_source", "unknown"),
+                        "limit_rule_version": row.get("limit_rule_version", "unknown"),
                     })
 
                 # Reject the entire symbol batch when any row is malformed; do not
