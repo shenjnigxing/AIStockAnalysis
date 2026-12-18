@@ -222,8 +222,18 @@ class Upstream:
     fetchers: dict[str, Callable[[Any, str, str, str], Any]]
 
 
-#: Upstreams are tried in this order; the first one that answers wins.
+#: Available upstream adapters. Per-kind priority is explicit below so an
+#: unverified Sina spot endpoint does not displace the working Eastmoney quote.
 UPSTREAMS: tuple[Upstream, ...] = (
+    Upstream(
+        name="eastmoney",
+        fetchers={
+            "master": lambda ak, s, st, en: _spot_eastmoney(ak),
+            "daily": lambda ak, s, st, en: _daily_eastmoney(ak, s, st, en),
+            "realtime": lambda ak, s, st, en: _spot_eastmoney(ak),
+            "minute": lambda ak, s, st, en: _minute_eastmoney(ak, s, st, en),
+        },
+    ),
     Upstream(
         name="sina",
         fetchers={
@@ -239,16 +249,14 @@ UPSTREAMS: tuple[Upstream, ...] = (
             "daily": lambda ak, s, st, en: _daily_tencent(ak, s, st, en),
         },
     ),
-    Upstream(
-        name="eastmoney",
-        fetchers={
-            "master": lambda ak, s, st, en: _spot_eastmoney(ak),
-            "daily": lambda ak, s, st, en: _daily_eastmoney(ak, s, st, en),
-            "realtime": lambda ak, s, st, en: _spot_eastmoney(ak),
-            "minute": lambda ak, s, st, en: _minute_eastmoney(ak, s, st, en),
-        },
-    ),
 )
+
+UPSTREAM_PRIORITY: dict[str, tuple[str, ...]] = {
+    "master": ("eastmoney", "sina"),
+    "realtime": ("eastmoney", "sina"),
+    "daily": ("sina", "tencent", "eastmoney"),
+    "minute": ("sina", "eastmoney"),
+}
 
 
 class AkshareMarketDataAdapter:
@@ -310,7 +318,12 @@ class AkshareMarketDataAdapter:
         if self._ak is None:
             raise RuntimeError(self._missing_dependency_message())
 
-        candidates = [item for item in UPSTREAMS if kind in item.fetchers]
+        priority = UPSTREAM_PRIORITY.get(kind, ())
+        rank = {name: index for index, name in enumerate(priority)}
+        candidates = sorted(
+            (item for item in UPSTREAMS if kind in item.fetchers),
+            key=lambda item: rank.get(item.name, len(rank)),
+        )
         failures: list[str] = []
         interval = max(0.0, settings.market_data_request_interval)
         for index, upstream in enumerate(candidates):
