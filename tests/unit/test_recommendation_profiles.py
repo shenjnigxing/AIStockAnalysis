@@ -208,7 +208,7 @@ def test_pullback_profile_rejects_volume_breakdown_and_requires_ma10_retest():
     assert _profile_gate_issue(
         "trend_pullback", {"low_volume_pullback"},
         {**base, "change_pct": -3.5, "vol_ratio": 1.3}, 2.0, 30_000_000,
-    ) == "回撤期间量能未收缩，不满足缩量回踩"
+    ) == "放量下跌，存在破位风险，不按回踩机会处理"
     assert _profile_gate_issue(
         "trend_pullback", {"low_volume_pullback"},
         {**base, "pullback_ma10_distance_pct": 4.0}, 2.0, 30_000_000,
