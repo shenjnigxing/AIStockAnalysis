@@ -177,6 +177,17 @@ MIGRATIONS: tuple[Migration, ...] = (
             "ALTER TABLE backtest_jobs ADD COLUMN cost_model_version VARCHAR(64)",
         ),
     ),
+    Migration(
+        12,
+        "add_a_share_execution_constraint_metadata",
+        (
+            "ALTER TABLE daily_bars ADD COLUMN is_suspended BOOLEAN",
+            "ALTER TABLE daily_bars ADD COLUMN limit_up_price FLOAT",
+            "ALTER TABLE daily_bars ADD COLUMN limit_down_price FLOAT",
+            "ALTER TABLE daily_bars ADD COLUMN limit_rule_source VARCHAR(32) NOT NULL DEFAULT 'unknown'",
+            "ALTER TABLE daily_bars ADD COLUMN limit_rule_version VARCHAR(32) NOT NULL DEFAULT 'unknown'",
+        ),
+    ),
 )
 
 LATEST_VERSION = max(item.version for item in MIGRATIONS)
