@@ -830,7 +830,7 @@ class AkshareMarketDataAdapter:
                 global_items.append({
                     "name": label, "price": price,
                     "change_pct": _to_float(row[change_col]), "unit": "点",
-                    "time": str(row[time_col]) if time_col else "",
+                    "time": str(row[time_col]) if time_col else "", "quote_type": "realtime",
                 })
             if not global_items:
                 raise RuntimeError("全球指数接口已响应，但未匹配到有效主要指数")
@@ -863,7 +863,7 @@ class AkshareMarketDataAdapter:
                     global_items.append({
                         "name": label, "price": close,
                         "change_pct": (close / previous_close - 1) * 100,
-                        "unit": "点", "time": trade_date,
+                        "unit": "点", "time": trade_date, "quote_type": "daily_close",
                     })
                 except Exception as exc:
                     global_failures.append(f"新浪 {symbol}：{type(exc).__name__}: {exc}")
@@ -909,7 +909,7 @@ class AkshareMarketDataAdapter:
                 metal_items.append({
                     "name": label, "price": price,
                     "change_pct": _to_float(row[change_col]), "unit": "美元/盎司",
-                    "time": str(row.get("行情时间", "")),
+                    "time": str(row.get("行情时间", "")), "quote_type": "realtime",
                 })
             if not metal_items:
                 raise RuntimeError("东方财富接口未匹配到有效黄金或白银合约")
@@ -946,7 +946,7 @@ class AkshareMarketDataAdapter:
                     metal_items.append({
                         "name": label, "price": price,
                         "change_pct": _to_float(row[change_col]), "unit": "美元/盎司",
-                        "time": quote_time,
+                        "time": quote_time, "quote_type": "realtime",
                     })
                 if not metal_items:
                     raise RuntimeError("新浪接口未匹配到有效COMEX黄金或白银")
