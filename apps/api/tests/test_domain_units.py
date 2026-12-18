@@ -242,7 +242,7 @@ def test_backtest_does_not_force_liquidate_or_fill_final_bar_signal(uow: UnitOfW
 
 
 def test_backtest_uses_immutable_snapshot_and_records_provenance(uow: UnitOfWork) -> None:
-    from backtest_core.backtest import BacktestService
+    from backtest_core.backtest import BacktestService, _bars_from_snapshot
     from stock_common.json_utils import loads_json
 
     start = date(2026, 2, 1)
@@ -284,6 +284,9 @@ def test_backtest_uses_immutable_snapshot_and_records_provenance(uow: UnitOfWork
     assert provenance["upstream_providers"] == ["unit-test-upstream"]
     assert provenance["adjustment_bases"] == ["raw"]
     assert provenance["ingestion_provenance_complete"] is True
+    assert provenance["provenance_complete"] is True
+    with pytest.raises(ConflictError, match="哈希校验失败"):
+        _bars_from_snapshot(first_snapshot.bars_json, "0" * 64)
     assert first_job.data_snapshot_sha256 == first_snapshot.snapshot_sha256
     assert first_job.strategy_version
     assert first_job.cost_model_version
