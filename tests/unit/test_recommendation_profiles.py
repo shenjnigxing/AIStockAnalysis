@@ -1,10 +1,15 @@
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
-from recommendation_core.data_quality import daily_history_quality_issue, quote_quality_issue
+from recommendation_core.data_quality import average_daily_range_pct, daily_history_quality_issue, quote_quality_issue
 from recommendation_core.profiles import (
+    LOW_VOL_MAX_DAILY_RANGE_10D_PCT,
+    LOW_VOL_MIN_AVERAGE_AMOUNT_20D,
+    PROFILE_CORE_HITS,
     PROFILE_SPECS,
     UNAVAILABLE_PROFILES,
+    _merge_risk_tags,
+    _profile_gate_issue,
     _surge_penalty,
 )
 
@@ -105,3 +110,75 @@ def test_daily_history_quality_accepts_serialized_bar_dicts():
         for index in range(20)
     ]
     assert daily_history_quality_issue(bars, today=today) is None
+
+
+
+def test_average_daily_range_uses_exactly_the_latest_ten_valid_bars():
+    bars = [
+        {"high": 18.0, "low": 2.0, "close": 10.0},
+        {"high": 18.0, "low": 2.0, "close": 10.0},
+        *[{"high": 11.0, "low": 9.0, "close": 10.0} for _ in range(10)],
+    ]
+    assert average_daily_range_pct(bars, period=10) == 20.0
+    assert average_daily_range_pct(bars[:9], period=10) is None
+
+
+def test_profile_replaces_stale_screener_volatility_tag_with_one_current_value():
+    tags = _merge_risk_tags(
+        ["high_volatility", "volatility_6.84"],
+        ["weak_volume"],
+        2.82,
+    )
+    assert "volatility_2.82" in tags
+    assert "volatility_6.84" not in tags
+    assert sum(tag.startswith("volatility_") for tag in tags) == 1
+
+
+def test_profile_core_hits_require_confirmed_signals():
+    assert set(PROFILE_CORE_HITS["volume_breakout"]) == {
+        "platform_breakout", "volume_breakout", "n_shape_breakout"
+    }
+    assert _profile_gate_issue(
+        "volume_breakout", {"ma_bullish_align"},
+        {"breakout_pct": 0.8, "vol_ratio": 1.5, "amount_ratio": 1.1},
+        2.0, 50_000_000,
+    ) == "未命中该方案的核心战法"
+
+
+def test_volume_breakout_requires_price_break_and_volume_confirmation():
+    features = {"breakout_pct": 0.8, "vol_ratio": 1.5, "amount_ratio": 1.1}
+    assert _profile_gate_issue(
+        "volume_breakout", {"platform_breakout"},
+        {**features, "breakout_pct": 0.0}, 2.0, 50_000_000,
+    ) == "未有效突破近20个交易日压力位"
+    assert _profile_gate_issue(
+        "volume_breakout", {"platform_breakout"},
+        {**features, "vol_ratio": 1.0, "amount_ratio": 1.1}, 2.0, 50_000_000,
+    ) == "量比和成交额比均未达到1.2，缺少放量确认"
+    assert _profile_gate_issue(
+        "volume_breakout", {"platform_breakout"}, features, 2.0, 50_000_000,
+    ) is None
+
+
+def test_low_volatility_profile_has_hard_range_and_liquidity_thresholds():
+    assert LOW_VOL_MAX_DAILY_RANGE_10D_PCT == 3.0
+    assert LOW_VOL_MIN_AVERAGE_AMOUNT_20D == 20_000_000.0
+    features = {"price_vs_ma20_pct": 1.0}
+    assert _profile_gate_issue(
+        "low_vol_defensive", {"ma_bullish_align"}, features, 3.01, 30_000_000,
+    ) == "近10日平均日振幅缺失或超过3.0%"
+    assert _profile_gate_issue(
+        "low_vol_defensive", {"ma_bullish_align"}, features, 2.8, 19_000_000,
+    ) == "近20日平均成交额缺失或低于2000万元"
+    assert _profile_gate_issue(
+        "low_vol_defensive", {"ma_bullish_align"}, features, 2.8, 30_000_000,
+    ) is None
+
+
+def test_pullback_profile_requires_core_signal_and_price_above_ma20():
+    assert _profile_gate_issue(
+        "trend_pullback", {"ma_bullish_align"}, {"price_vs_ma20_pct": 1.0}, 2.0, 30_000_000,
+    ) == "未命中该方案的核心战法"
+    assert _profile_gate_issue(
+        "trend_pullback", {"low_volume_pullback"}, {"price_vs_ma20_pct": -0.2}, 2.0, 30_000_000,
+    ) == "现价低于20日均线，趋势支撑条件不成立"

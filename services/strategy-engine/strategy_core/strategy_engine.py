@@ -159,6 +159,7 @@ def _build_features(context: dict) -> dict[str, float | bool | str]:
         "ma20": ma20,
         "ma60": ma60,
         "trend_strength": (ma5 - ma20) / max(ma20, 1e-6) * 100.0,
+        "price_vs_ma20_pct": (close - ma20) / max(ma20, 1e-6) * 100.0,
         "breakout_pct": (close - prev_high_20) / max(prev_high_20, 1e-6) * 100.0,
         "momentum_5d": (close - prev_close_5) / max(prev_close_5, 1e-6) * 100.0,
         "close_10_max": close_10_max,
@@ -248,6 +249,7 @@ class HeuristicStrategy(StrategyBase):
             "amount_ratio": round(float(features["amount_ratio"]), 4),
             "breakout_pct": round(float(features["breakout_pct"]), 4),
             "trend_strength": round(float(features["trend_strength"]), 4),
+            "price_vs_ma20_pct": round(float(features["price_vs_ma20_pct"]), 4),
             "macd_hist": round(float(features["macd_hist"]), 6),
         }
         return StrategySignalResult(

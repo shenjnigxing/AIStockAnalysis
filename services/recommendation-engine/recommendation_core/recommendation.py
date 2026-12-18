@@ -22,7 +22,7 @@ from stock_db.repositories.unit_of_work import UnitOfWork
 from stock_logger.audit import write_audit
 from recommendation_core.llm_explainer import get_llm_explainer
 from strategy_core.strategy_engine import StrategyRegistry
-from recommendation_core.data_quality import daily_history_quality_issue, quote_quality_issue
+from recommendation_core.data_quality import average_daily_range_pct, daily_history_quality_issue, quote_quality_issue
 
 #: Recommendation level thresholds on the total score.
 LEVEL_THRESHOLDS: tuple[tuple[str, float], ...] = (("A", 78.0), ("B", 63.0), ("C", 48.0))
@@ -93,7 +93,7 @@ class RecommendationService:
             return []
         return [strategy.strategy_key for strategy in self.registry.list_strategies()]
 
-    def _bars_by_symbol(self, symbols: list[str], limit: int = 30) -> dict[str, list[dict]]:
+    def _bars_by_symbol(self, symbols: list[str], limit: int = 60) -> dict[str, list[dict]]:
         result: dict[str, list[dict]] = {}
         for symbol in symbols:
             bars = self.uow.daily_bars.recent(symbol, self.provider, limit=limit)
@@ -281,6 +281,11 @@ class RecommendationService:
                 signal_risks.extend(loads_json_list(signal.risk_tags))
                 conflict_tags.extend(loads_json_list(signal.conflict_tags))
             total_risk_tags = sorted(set(loads_json_list(candidate.risk_hints) + signal_risks + conflict_tags))
+            latest_daily_range = average_daily_range_pct(bars_by_symbol.get(symbol, []), period=10)
+            total_risk_tags = [tag for tag in total_risk_tags if not tag.startswith("volatility_")]
+            if latest_daily_range is not None:
+                total_risk_tags.append("volatility_{:.2f}".format(latest_daily_range))
+            total_risk_tags = sorted(set(total_risk_tags))
 
             strategy_strength = mean([signal.score for signal in hit_signals]) if hit_signals else 0.0
             avg_market_fit = mean([signal.market_fit_score for signal in hit_signals]) if hit_signals else 0.0

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from datetime import date, datetime, timedelta, timezone
+from statistics import mean
 
 from stock_common.clock import is_trading_session, trading_day, utcnow
 
@@ -17,6 +18,28 @@ def _field(record: object, name: str):
     if isinstance(record, dict):
         return record.get(name)
     return getattr(record, name, None)
+
+
+def average_daily_range_pct(bars: list[object], period: int = 10) -> float | None:
+    """Average daily high-low range as a percent of close; this is not annualised volatility."""
+    if period < 1:
+        return None
+    ranges: list[float] = []
+    for bar in bars:
+        try:
+            high = float(_field(bar, "high"))
+            low = float(_field(bar, "low"))
+            close = float(_field(bar, "close"))
+        except (TypeError, ValueError):
+            continue
+        if not all(math.isfinite(value) for value in (high, low, close)):
+            continue
+        if close <= 0 or low <= 0 or high < low:
+            continue
+        ranges.append((high - low) / close * 100.0)
+    if len(ranges) < period:
+        return None
+    return round(mean(ranges[-period:]), 4)
 
 
 def quote_quality_issue(quote: object, now: datetime | None = None) -> str | None:

@@ -228,6 +228,8 @@ export type ProfileRecommendationItem = {
   return_5d: number;
   return_20d: number;
   distance_ma20_pct: number;
+  daily_range_10d_pct: number | null;
+  average_amount_20d: number | null;
   daily_history: number;
   data_quality: "complete" | "limited";
   rank: number;
@@ -239,6 +241,9 @@ export type RecommendationProfile = {
   horizon: string;
   risk: string;
   description: string;
+  eligibility_note?: string;
+  excluded_count?: number;
+  exclusion_reasons?: Array<{ reason: string; count: number }>;
   status: "ready" | "empty" | "unavailable";
   candidate_count: number;
   items: ProfileRecommendationItem[];

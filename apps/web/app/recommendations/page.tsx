@@ -12,6 +12,25 @@ function riskTagLabel(tag: string): string {
   const labels: Record<string, string> = {
     leader_volatility: "龙头股价格波动较大，短期回撤风险较高",
     weak_volume: "成交量偏弱，买卖双方参与度不足",
+    sell_pressure: "当日上影线较长，收盘承压，需防范抛压延续",
+    chase_risk: "短线涨幅较大，追入后的回撤风险较高",
+    gap_risk: "开盘跳空幅度较大，需防范高开低走",
+    intraday_reversal: "出现日内反转形态，延续性仍需确认",
+    false_breakout_risk: "突破形态存在失败风险，需观察后续收盘确认",
+    crowded_trade: "成交量快速放大，短线交易可能趋于拥挤",
+    trend_break_risk: "价格低于20日均线，原有趋势支撑减弱",
+    momentum_conflict: "当日涨跌幅与均值回归信号冲突",
+    mean_reversion_fail: "价格偏离均值后未确认回归，存在继续偏离风险",
+    turnover_spike: "成交额异常放大，需确认是否具有持续性",
+    fund_turnover_risk: "资金净流入相对成交额占比偏低",
+    hot_money_volatility: "游资参与度较高，短线波动和分歧风险增加",
+    missing_lhb_confirmation: "缺少龙虎榜资金确认",
+    event_uncertainty: "缺少已核验的事件催化证据",
+    event_lag_risk: "事件或业绩数据可能存在时滞，需核对公告日期",
+    indicator_lag: "技术指标具有滞后性，不能单独作为买入依据",
+    liquidity_conflict: "该战法与当前标的流动性条件不匹配",
+    market_state_conflict: "当前市场状态与该战法适配度较低",
+    low_turnover: "当前成交额偏低，买卖可能不够顺畅",
     late_trend_risk: "趋势已运行一段时间，追高后回撤风险增加",
     high_daily_range: "日内振幅偏高，价格波动较大",
     low_turnover: "成交额偏低，买卖可能不够顺畅",
@@ -50,7 +69,7 @@ export default async function RecommendationsPage() {
       <PageStateBanner state={pageState} detail={pageState === "ready" ? "推荐数据已加载" : "推荐数据暂不可用，请检查数据与服务状态"} />
       <section className="recommendationProfiles">
         <div className="recommendationTableHeading">
-          <div><h2>多方案策略推荐</h2><p>同一批真实候选股票，按不同投资周期与策略偏好独立评分</p></div>
+          <div><h2>多方案策略推荐</h2><p>同一批真实候选股票，按各方案核心战法准入后独立评分；策略分仅用于本方案内部排序</p></div>
           <span>{profilesRes.data.candidate_count} 只通过校验 · {profilesRes.data.excluded_data_quality_count ?? 0} 只因行情质量剔除 · {profilesRes.data.market_state} 市场状态</span>
         </div>
         <div className="recommendationProfileGrid">
@@ -61,6 +80,8 @@ export default async function RecommendationsPage() {
                 <span className={profile.status === "unavailable" ? "profileStatus profileStatusMuted" : "profileStatus"}>{profile.status === "ready" ? "已生成" : profile.status === "empty" ? "暂无匹配" : "数据待接入"}</span>
               </div>
               <div className="recommendationProfileMeta"><span>{profile.horizon}</span><span>风险：{profile.risk}</span><span>{profile.candidate_count} 个候选</span></div>
+              {profile.eligibility_note ? <p className="recommendationProfileGate">{profile.eligibility_note}</p> : null}
+              {profile.excluded_count ? <p className="recommendationProfileGate">因准入条件排除 {profile.excluded_count} 只；{(profile.exclusion_reasons ?? []).map((item) => item.reason + "（" + item.count + "只）").join("、")}</p> : null}
               {profile.status === "unavailable" ? (
                 <div className="recommendationProfileUnavailable">
                   <strong>暂不生成推荐</strong>
@@ -80,9 +101,11 @@ export default async function RecommendationsPage() {
                       <div className="recommendationProfileSignals">
                         <span>5日 {item.return_5d.toFixed(1)}%</span>
                         <span>20日 {item.return_20d.toFixed(1)}%</span>
+                        <span>10日均振幅 {item.daily_range_10d_pct == null ? "未核验" : item.daily_range_10d_pct.toFixed(2) + "%"}</span>
+                        <span>20日均成交额 {item.average_amount_20d == null ? "未核验" : (item.average_amount_20d / 10000).toFixed(0) + "万元"}</span>
                         <span>{item.data_quality === "complete" ? "日线完整" : "历史数据不足"}</span>
                       </div>
-                      {item.risk_tags.length > 0 ? <small className="recommendationProfileRisk">风险：{item.risk_tags.slice(0, 3).map(riskTagLabel).join("、")}</small> : null}
+                      {item.risk_tags.filter((tag) => !/^volatility_/i.test(tag.trim())).length > 0 ? <small className="recommendationProfileRisk">风险：{item.risk_tags.filter((tag) => !/^volatility_/i.test(tag.trim())).slice(0, 3).map(riskTagLabel).join("、")}</small> : null}
                     </li>
                   ))}
                 </ol>
@@ -132,7 +155,7 @@ export default async function RecommendationsPage() {
         </div>
       </section>
       <div className="card recommendationTableCard">
-        <div className="recommendationTableHeading"><div><h2>最新研究结果</h2><p>按本次推荐运行的综合评分排序</p></div><span>{items.length} 个标的</span></div>
+        <div className="recommendationTableHeading"><div><h2>最新研究结果</h2><p>综合分 = 量化分 − 风险分 + 模型调整；与上方策略分采用不同口径，不可直接横向比较</p></div><span>{items.length} 个标的</span></div>
         <table className="table">
           <thead>
             <tr>
