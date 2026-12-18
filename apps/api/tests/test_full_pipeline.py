@@ -108,7 +108,9 @@ def test_phase3_to_phase7_pipeline() -> None:
     bt_response = client.post("/api/backtest/run", json={"name": "smoke-bt", "symbol": "000001", "start_date": history_start.isoformat(), "end_date": history_end.isoformat(), "initial_cash": 1000000})
     assert bt_response.status_code == 200
     bt = bt_response.json()
-    assert bt["status"] == "completed"
+    # Upstream daily bars do not include historical limit-rule evidence; the
+    # backtest must report degraded instead of presenting unverified fills as valid.
+    assert bt["status"] == "degraded"
     assert client.get(f"/api/backtest/report/{bt['job_id']}").status_code == 200
 
     # Paper trading and risk
