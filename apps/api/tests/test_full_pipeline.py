@@ -49,7 +49,7 @@ def test_phase3_to_phase7_pipeline() -> None:
 
     # Legacy bars without provider provenance are not eligible for a real backtest.
     history_end = date.today()
-    history_start = history_end - timedelta(days=120)
+    history_start = history_end - timedelta(days=1500)
     with SessionLocal() as db:
         for offset in range(25):
             db.add(DailyBar(
