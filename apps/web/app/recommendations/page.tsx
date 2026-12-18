@@ -7,6 +7,18 @@ import { fetchApiResult } from "../../lib/api";
 import { resolvePageState } from "../../lib/view-state";
 import type { RecommendationProfilesResponse } from "../../lib/types";
 
+function riskTagLabel(tag: string): string {
+  const labels: Record<string, string> = {
+    leader_volatility: "龙头股波动较大", weak_volume: "成交量偏弱，量能不足",
+    high_daily_range: "日内振幅偏高", low_turnover: "成交额偏低，流动性需留意",
+    short_term_overheat: "短期涨幅过快", high_ma_deviation: "偏离20日均线较远"
+  };
+  if (labels[tag]) return labels[tag];
+  const volatility = tag.match(/^volatility[_:](\\d+(?:\\.\\d+)?)$/);
+  if (volatility) return `波动率指标偏高（${volatility[1]}）`;
+  return tag.replaceAll("_", " ");
+}
+
 export default async function RecommendationsPage() {
   const [recsRes, configRes, profilesRes] = await Promise.all([
     fetchApiResult("/api/recommendation/top?limit=20", { items: [] as Array<Record<string, unknown>> }),
@@ -58,7 +70,7 @@ export default async function RecommendationsPage() {
                         <span>20日 {item.return_20d.toFixed(1)}%</span>
                         <span>{item.data_quality === "complete" ? "日线完整" : "历史数据不足"}</span>
                       </div>
-                      {item.risk_tags.length > 0 ? <small className="recommendationProfileRisk">风险：{item.risk_tags.slice(0, 3).join("、")}</small> : null}
+                      {item.risk_tags.length > 0 ? <small className="recommendationProfileRisk">风险：{item.risk_tags.slice(0, 3).map(riskTagLabel).join("、")}</small> : null}
                     </li>
                   ))}
                 </ol>
@@ -159,7 +171,7 @@ export default async function RecommendationsPage() {
                         {riskTags.length > 0 && (
                           <div className="recommendationReasonGroup">
                             <span>风险提示</span>
-                            <ul>{riskTags.map((tag, index) => <li key={index}>{tag}</li>)}</ul>
+                            <ul>{riskTags.map((tag, index) => <li key={index}>{riskTagLabel(tag)}</li>)}</ul>
                           </div>
                         )}
                         {counterArguments.length > 0 && (
