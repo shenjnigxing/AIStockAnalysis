@@ -76,6 +76,9 @@ class DailyBar(Base):
     amount: Mapped[float] = mapped_column(Float, default=0)
     source_provider: Mapped[str] = mapped_column(String(32), default="unknown", server_default="unknown", nullable=False)
     upstream_provider: Mapped[str] = mapped_column(String(32), default="unknown", server_default="unknown", nullable=False)
+    adjustment_basis: Mapped[str] = mapped_column(String(16), default="unknown", server_default="unknown", nullable=False)
+    # Local ingestion time; null on legacy rows whose fetch time was not recorded.
+    ingested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class MinuteBar(Base):
@@ -299,6 +302,25 @@ class RecommendationSnapshot(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class ResearchDataSnapshot(Base):
+    """Append-only, normalised market data captured for reproducible research."""
+
+    __tablename__ = "research_data_snapshots"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    snapshot_sha256: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    symbol: Mapped[str] = mapped_column(String(16), index=True)
+    source_provider: Mapped[str] = mapped_column(String(32), default="unknown")
+    upstream_providers_json: Mapped[str] = mapped_column(Text, default="[]")
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
+    bar_count: Mapped[int] = mapped_column(Integer, default=0)
+    normalization_version: Mapped[str] = mapped_column(String(32), default="daily-bars-v1")
+    missing_ingestion_timestamp_count: Mapped[int] = mapped_column(Integer, default=0)
+    bars_json: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class BacktestJob(Base):
     __tablename__ = "backtest_jobs"
 
@@ -306,6 +328,11 @@ class BacktestJob(Base):
     name: Mapped[str] = mapped_column(String(128))
     job_type: Mapped[str] = mapped_column(String(32), default="strategy")
     params_json: Mapped[str] = mapped_column(Text, default="{}")
+    data_snapshot_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    data_snapshot_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    code_commit_sha: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    strategy_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    cost_model_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
     status: Mapped[str] = mapped_column(String(32), default="completed")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
