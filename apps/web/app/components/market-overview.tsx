@@ -1,4 +1,4 @@
-type Quote = { name: string; price: number; change_pct: number; time?: string; unit?: string };
+type Quote = { name: string; price: number; change_pct: number; time?: string; unit?: string; quote_type?: "realtime" | "daily_close" };
 export type MarketOverview = {
   captured_at?: string;
   provider?: string;
@@ -15,8 +15,10 @@ function amountText(value: number | null | undefined): string {
 function sourceLabel(source?: string): string {
   const labels: Record<string, string> = {
     index_global_spot_em: "东方财富全球指数",
-    futures_global_spot_em: "东方财富国际期货",
-    futures_foreign_commodity_realtime: "新浪外盘期货",
+    futures_global_realtime_em: "东方财富国际期货",
+    futures_global_spot_em: "东方财富国际期货（旧版接口）",
+    futures_foreign_realtime_sina: "新浪外盘期货",
+    futures_foreign_commodity_realtime: "新浪外盘期货（旧版接口）",
     stock_zh_a_spot_em: "东方财富全市场快照",
     stock_zh_a_spot_sina: "新浪全市场快照"
   };
@@ -27,7 +29,7 @@ function sourceLabel(source?: string): string {
 function QuoteRows({ items }: { items: Quote[] }) {
   return <div className="marketQuoteList">{items.map((item) => (
     <div className="marketQuoteRow" key={item.name}>
-      <strong>{item.name}{item.time ? <small className="marketQuoteTime">{item.time}</small> : null}</strong>
+      <strong>{item.name}{item.time ? <small className="marketQuoteTime">{item.quote_type === "daily_close" ? "最近收盘 " : ""}{item.time}</small> : null}</strong>
       <span>{item.price.toLocaleString("zh-CN", { maximumFractionDigits: 3 })}{item.unit ? " " + item.unit : ""}</span>
       <b className={item.change_pct > 0 ? "marketUp" : item.change_pct < 0 ? "marketDown" : ""}>
         {item.change_pct > 0 ? "+" : ""}{item.change_pct.toFixed(2)}%
