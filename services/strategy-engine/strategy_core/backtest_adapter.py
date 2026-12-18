@@ -46,6 +46,12 @@ class StrategyBacktestEvaluator:
         parameters: Mapping[str, object] | None = None,
     ) -> StrategySignalResult:
         self.validate_strategy(strategy_key)
+        supplied_parameters = dict(parameters or {})
+        unsupported_parameters = set(supplied_parameters) - {"hit_threshold"}
+        if unsupported_parameters:
+            raise ValueError(
+                "当前策略回测适配器不支持参数：" + ", ".join(sorted(unsupported_parameters))
+            )
         if index < 20 or index >= len(bars):
             raise ValueError("策略信号索引无效或历史预热不足")
         visible_bars = bars[: index + 1]
@@ -78,7 +84,7 @@ class StrategyBacktestEvaluator:
             ],
             "quote": quote,
             "market_state": market_state,
-            "strategy_params": dict(parameters or {}),
+            "strategy_params": supplied_parameters,
         }
         results = self.registry.evaluate(symbol, [strategy_key], context)
         if len(results) != 1:
