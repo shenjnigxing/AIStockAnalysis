@@ -10,7 +10,7 @@ client = TestClient(app)
 
 def test_module3_backtest_metrics_and_compare() -> None:
     end_date = date.today()
-    start_date = end_date - timedelta(days=1500)
+    start_date = end_date - timedelta(days=1200)
     history = client.post(
         "/api/data/sync/daily",
         json={"symbols": ["000001", "600000"], "start_date": start_date.isoformat(), "end_date": end_date.isoformat()},
@@ -27,7 +27,7 @@ def test_module3_backtest_metrics_and_compare() -> None:
         "initial_cash": 1_000_000,
         "position_limit": 0.3,
         "commission": 0.0003,
-        "stamp_tax": 0.001,
+        "stamp_tax": 0.0005,
         "slippage": 0.0008,
     }
     payload_b = {
