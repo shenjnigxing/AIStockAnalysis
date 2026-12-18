@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from time import monotonic
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -12,13 +13,23 @@ from stock_db.repositories.unit_of_work import UnitOfWork
 from stock_common.clock import trading_day
 
 router = APIRouter()
+_OVERVIEW_CACHE: dict | None = None
+_OVERVIEW_CACHE_AT = 0.0
+_OVERVIEW_CACHE_TTL_SECONDS = 30
 
 
 @router.get("/overview")
 def market_overview() -> dict:
-    """Return the A-share breadth, global indices and precious-metals snapshot."""
+    """Return a short-cached snapshot for the home-page market overview."""
+    global _OVERVIEW_CACHE, _OVERVIEW_CACHE_AT
+    now = monotonic()
+    if _OVERVIEW_CACHE is not None and now - _OVERVIEW_CACHE_AT < _OVERVIEW_CACHE_TTL_SECONDS:
+        return _OVERVIEW_CACHE
     adapter = AkshareMarketDataAdapter()
-    return adapter.fetch_market_overview()
+    result = adapter.fetch_market_overview()
+    _OVERVIEW_CACHE = result
+    _OVERVIEW_CACHE_AT = monotonic()
+    return result
 
 
 @router.get("/{symbol}/chart")
