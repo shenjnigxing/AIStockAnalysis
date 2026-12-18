@@ -147,6 +147,15 @@ MIGRATIONS: tuple[Migration, ...] = (
             "CREATE INDEX IF NOT EXISTS ix_pipeline_runs_created ON research_pipeline_runs (created_at)",
         ),
     ),
+    Migration(
+        9,
+        "add_actual_upstream_provider",
+        (
+            "ALTER TABLE daily_bars ADD COLUMN upstream_provider VARCHAR(32) NOT NULL DEFAULT 'unknown'",
+            "ALTER TABLE minute_bars ADD COLUMN upstream_provider VARCHAR(32) NOT NULL DEFAULT 'unknown'",
+            "ALTER TABLE realtime_quotes ADD COLUMN upstream_provider VARCHAR(32) NOT NULL DEFAULT 'unknown'",
+        ),
+    ),
 )
 
 LATEST_VERSION = max(item.version for item in MIGRATIONS)
