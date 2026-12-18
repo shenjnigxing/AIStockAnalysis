@@ -31,6 +31,11 @@ LEVEL_THRESHOLDS: tuple[tuple[str, float], ...] = (("A", 78.0), ("B", 63.0), ("C
 MAX_RISK_SCORE = 60.0
 
 
+def _calculate_total_score(quant_score: float, risk_score: float) -> float:
+    """Deterministic ranking score; LLM output is explanatory only."""
+    return round(_clip(quant_score - risk_score, 0.0, 100.0), 2)
+
+
 def _to_level(score: float) -> str:
     for level, threshold in LEVEL_THRESHOLDS:
         if score >= threshold:
@@ -320,7 +325,9 @@ class RecommendationService:
                 if llm_result.degraded:
                     llm_degraded_count += 1
 
-            total = round(_clip(quant_score - risk_score + llm_adj, 0.0, 100.0), 2)
+            # Keep the model's proposed adjustment for audit visibility only;
+            # it must never alter deterministic recommendation ranking.
+            total = _calculate_total_score(quant_score, risk_score)
             level = _to_level(total)
 
             reasons = [
