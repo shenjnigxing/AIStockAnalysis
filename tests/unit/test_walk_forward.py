@@ -116,6 +116,10 @@ def test_incomplete_cost_assumptions_fail_closed():
             select_parameters=lambda train, limit: ({"lookback": 20}, 1),
             evaluate=lambda params, sample: metrics,
             promotion_check=lambda folds, holdout: True,
+            source_snapshot_sha256="a" * 64,
+            code_commit_sha="b" * 40,
+            strategy_version="ma5-ma20-v1",
+            cost_model_version="cost-v3",
         )
 
 
