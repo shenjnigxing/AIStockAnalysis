@@ -315,3 +315,41 @@ def test_adjusted_daily_bars_reject_unsupported_adjustment(
     adapter = _adapter(monkeypatch, _fake_akshare())
     with pytest.raises(ValueError, match="qfq or hfq"):
         adapter.fetch_daily_bars_adjusted("600519", date(2024, 1, 1), date(2024, 1, 5), "raw")
+
+def test_market_overview_counts_full_market_and_selects_global_quotes(
+    monkeypatch: pytest.MonkeyPatch, real_provider: None
+) -> None:
+    global_frame = pd.DataFrame([
+        {"名称": "标普500", "最新价": 6000.0, "涨跌幅": 0.5, "最新行情时间": "2026-12-18 09:30:00"},
+        {"名称": "纳斯达克综合指数", "最新价": 20000.0, "涨跌幅": -0.2, "最新行情时间": "2026-12-18 09:30:00"},
+    ])
+    metals_frame = pd.DataFrame([
+        {"名称": "COMEX黄金", "最新价": 4300.0, "涨跌幅": 0.8},
+        {"名称": "COMEX白银", "最新价": 65.0, "涨跌幅": -0.1},
+    ])
+    module = _fake_akshare(
+        stock_zh_a_spot_em=lambda: _em_spot_frame(),
+        index_global_spot_em=lambda: global_frame,
+        futures_global_spot_em=lambda: metals_frame,
+    )
+    overview = _adapter(monkeypatch, module).fetch_market_overview()
+    assert overview["ashares"]["available"] is True
+    assert overview["ashares"]["up"] == 1
+    assert overview["ashares"]["down"] == 0
+    assert overview["global_indices"]["items"][0]["name"] == "标普500"
+    assert overview["precious_metals"]["items"][0]["unit"] == "美元/盎司"
+
+
+def test_mock_market_overview_does_not_invent_market_breadth(
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original_provider = settings.market_data_provider
+    object.__setattr__(settings, "market_data_provider", "mock")
+    try:
+        overview = _adapter(monkeypatch, _fake_akshare()).fetch_market_overview()
+    finally:
+        object.__setattr__(settings, "market_data_provider", original_provider)
+    assert overview["ashares"]["available"] is False
+    assert overview["ashares"]["total"] == 0
+    assert "不展示虚构" in overview["ashares"]["notice"]
+
