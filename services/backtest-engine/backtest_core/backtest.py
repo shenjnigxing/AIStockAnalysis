@@ -236,6 +236,8 @@ class BacktestService:
         commission_rate = float(payload.get("commission", 0.0003))
         stamp_tax_rate = float(payload.get("stamp_tax", 0.001))
         slippage_rate = float(payload.get("slippage", 0.0008))
+        market_impact_bps = float(payload.get("market_impact_bps", 5.0))
+        max_participation_rate = float(payload.get("max_participation_rate", 0.1))
         position_limit = _clip(float(payload.get("position_limit", 0.3)), 0.05, 1.0)
         stop_loss = _clip(float(payload.get("stop_loss", 0.06)), 0.01, 0.5)
         take_profit = _clip(float(payload.get("take_profit", 0.14)), 0.01, 1.0)
@@ -247,6 +249,10 @@ class BacktestService:
         total_holding_days = 0
         turnover_amount = 0.0
         fee_total = 0.0
+        slippage_cost_total = 0.0
+        market_impact_cost_total = 0.0
+        position_entry_date: date | None = None
+        execution_restriction_counts: dict[str, int] = {}
         win_trades = 0
         loss_trades = 0
         trade_profits: list[float] = []
@@ -257,6 +263,14 @@ class BacktestService:
         closes = [bar.close for bar in bars]
         pending_order: dict | None = None
         unfilled_order_count = 0
+        unknown_suspension_bars = sum(getattr(item, "is_suspended", None) is None for item in bars)
+        unknown_price_limit_bars = sum(
+            getattr(item, "limit_up_price", None) is None
+            or getattr(item, "limit_down_price", None) is None
+            or getattr(item, "limit_rule_source", "unknown") == "unknown"
+            or getattr(item, "limit_rule_version", "unknown") == "unknown"
+            for item in bars
+        )
 
         for index, bar in enumerate(bars):
             current_open = float(bar.open)
@@ -270,69 +284,125 @@ class BacktestService:
             if order is not None:
                 signal_date = order["signal_date"]
                 signal_price = float(order["signal_price"])
-                if order["side"] == "buy":
-                    exec_price = current_open * (1 + slippage_rate)
-                    order_cash = float(order["order_cash"])
-                    buy_qty = int(order_cash / max(exec_price, 1e-6) // 100 * 100)
-                    if buy_qty > 0:
-                        gross = buy_qty * exec_price
-                        commission = max(5.0, gross * commission_rate)
-                        total_cost = gross + commission
-                        if total_cost <= cash:
-                            cash -= total_cost
-                            quantity += buy_qty
-                            avg_price = exec_price
+                side = str(order["side"])
+                blocked_reason = _execution_block_reason(
+                    bar, side, bar.trade_date, position_entry_date
+                )
+                if blocked_reason:
+                    execution_restriction_counts[blocked_reason] = (
+                        execution_restriction_counts.get(blocked_reason, 0) + 1
+                    )
+                    unfilled_order_count += 1
+                else:
+                    trailing_amounts = [
+                        float(item.amount or 0)
+                        for item in bars[max(0, index - 20):index]
+                    ]
+                    trailing_average_turnover = (
+                        mean(trailing_amounts)
+                        if len(trailing_amounts) == 20 and all(value > 0 for value in trailing_amounts)
+                        else 0.0
+                    )
+
+                    if side == "buy":
+                        order_cash = float(order["order_cash"])
+                        impact_rate, impact_error = _market_impact_rate(
+                            order_cash,
+                            trailing_average_turnover,
+                            market_impact_bps,
+                            max_participation_rate,
+                        )
+                        if impact_error:
+                            execution_restriction_counts[impact_error] = (
+                                execution_restriction_counts.get(impact_error, 0) + 1
+                            )
+                            unfilled_order_count += 1
+                        else:
+                            exec_price = current_open * (1 + slippage_rate + float(impact_rate))
+                            buy_qty = int(order_cash / max(exec_price, 1e-6) // 100 * 100)
+                            if buy_qty > 0:
+                                gross = buy_qty * exec_price
+                                baseline_gross = buy_qty * current_open
+                                commission = max(5.0, gross * commission_rate)
+                                total_cost = gross + commission
+                                if total_cost <= cash:
+                                    cash -= total_cost
+                                    quantity += buy_qty
+                                    avg_price = exec_price
+                                    position_entry_date = bar.trade_date
+                                    turnover_amount += gross
+                                    slippage_cost = baseline_gross * slippage_rate
+                                    impact_cost = baseline_gross * float(impact_rate)
+                                    slippage_cost_total += slippage_cost
+                                    market_impact_cost_total += impact_cost
+                                    fee_total += commission + slippage_cost + impact_cost
+                                    self.uow.session.add(
+                                        BacktestTrade(
+                                            job_id=job.id,
+                                            symbol=symbol,
+                                            side="buy",
+                                            price=round(exec_price, 4),
+                                            quantity=buy_qty,
+                                            trade_time=datetime.combine(bar.trade_date, datetime.min.time()),
+                                            signal_date=signal_date,
+                                            signal_price=round(signal_price, 4),
+                                        )
+                                    )
+                                else:
+                                    unfilled_order_count += 1
+                            else:
+                                unfilled_order_count += 1
+                    elif side == "sell" and quantity > 0:
+                        baseline_gross = quantity * current_open
+                        impact_rate, impact_error = _market_impact_rate(
+                            baseline_gross,
+                            trailing_average_turnover,
+                            market_impact_bps,
+                            max_participation_rate,
+                        )
+                        if impact_error:
+                            execution_restriction_counts[impact_error] = (
+                                execution_restriction_counts.get(impact_error, 0) + 1
+                            )
+                            unfilled_order_count += 1
+                        else:
+                            exec_price = current_open * (1 - slippage_rate - float(impact_rate))
+                            gross = quantity * exec_price
+                            commission = max(5.0, gross * commission_rate)
+                            stamp = gross * stamp_tax_rate
+                            net = gross - commission - stamp
+                            pnl = net - quantity * avg_price
+                            cash += net
                             turnover_amount += gross
-                            fee_total += commission
+                            slippage_cost = baseline_gross * slippage_rate
+                            impact_cost = baseline_gross * float(impact_rate)
+                            slippage_cost_total += slippage_cost
+                            market_impact_cost_total += impact_cost
+                            fee_total += commission + stamp + slippage_cost + impact_cost
+                            if pnl >= 0:
+                                win_trades += 1
+                            else:
+                                loss_trades += 1
+                            trade_profits.append(pnl)
+                            total_holding_days += holding_days
                             self.uow.session.add(
                                 BacktestTrade(
                                     job_id=job.id,
                                     symbol=symbol,
-                                    side="buy",
+                                    side="sell",
                                     price=round(exec_price, 4),
-                                    quantity=buy_qty,
+                                    quantity=quantity,
                                     trade_time=datetime.combine(bar.trade_date, datetime.min.time()),
                                     signal_date=signal_date,
                                     signal_price=round(signal_price, 4),
                                 )
                             )
-                        else:
-                            unfilled_order_count += 1
+                            quantity = 0
+                            avg_price = 0.0
+                            holding_days = 0
+                            position_entry_date = None
                     else:
                         unfilled_order_count += 1
-                elif order["side"] == "sell" and quantity > 0:
-                    exec_price = current_open * (1 - slippage_rate)
-                    gross = quantity * exec_price
-                    commission = max(5.0, gross * commission_rate)
-                    stamp = gross * stamp_tax_rate
-                    net = gross - commission - stamp
-                    pnl = net - quantity * avg_price
-                    cash += net
-                    turnover_amount += gross
-                    fee_total += commission + stamp
-                    if pnl >= 0:
-                        win_trades += 1
-                    else:
-                        loss_trades += 1
-                    trade_profits.append(pnl)
-                    total_holding_days += holding_days
-                    self.uow.session.add(
-                        BacktestTrade(
-                            job_id=job.id,
-                            symbol=symbol,
-                            side="sell",
-                            price=round(exec_price, 4),
-                            quantity=quantity,
-                            trade_time=datetime.combine(bar.trade_date, datetime.min.time()),
-                            signal_date=signal_date,
-                            signal_price=round(signal_price, 4),
-                        )
-                    )
-                    quantity = 0
-                    avg_price = 0.0
-                    holding_days = 0
-                else:
-                    unfilled_order_count += 1
 
             ma5 = mean(closes[max(0, index - 4): index + 1])
             ma20 = mean(closes[max(0, index - 19): index + 1])
@@ -431,6 +501,14 @@ class BacktestService:
             "ending_equity": round(ending_equity, 2),
             "pending_orders_at_end": pending_orders_at_end,
             "unfilled_order_count": unfilled_order_count,
+            "execution_restriction_counts": execution_restriction_counts,
+            "execution_constraints_verified": unknown_suspension_bars == 0 and unknown_price_limit_bars == 0,
+            "unknown_suspension_bars": unknown_suspension_bars,
+            "unknown_price_limit_bars": unknown_price_limit_bars,
+            "market_impact_bps": round(market_impact_bps, 4),
+            "market_impact_cost": round(market_impact_cost_total / max(init_cash, 1e-6), 6),
+            "slippage_cost": round(slippage_cost_total / max(init_cash, 1e-6), 6),
+            "max_participation_rate": round(max_participation_rate, 4),
             "execution_model": "signal_after_close_fill_next_session_open",
             "research_provenance": {
                 "snapshot_id": snapshot.id,
