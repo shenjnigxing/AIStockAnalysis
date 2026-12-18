@@ -467,3 +467,48 @@ def test_precious_metals_fall_back_to_sina_realtime(
     assert overview["precious_metals"]["source"] == "futures_foreign_realtime_sina"
     assert overview["precious_metals"]["items"][0]["time"] == "2026-12-18 10:30:00"
     assert overview["precious_metals"]["items"][0]["quote_type"] == "realtime"
+
+
+def test_market_overview_includes_source_level_quality_summary(
+    monkeypatch: pytest.MonkeyPatch, real_provider: None
+) -> None:
+    module = _fake_akshare(
+        stock_zh_a_spot_em=lambda: _em_spot_frame(),
+        index_global_spot_em=lambda: pd.DataFrame([
+            {"名称": "标普500", "最新价": 6000.0, "涨跌幅": 0.5}
+        ]),
+        futures_global_realtime_em=lambda: pd.DataFrame([
+            {"名称": "COMEX黄金", "最新价": 4300.0, "涨跌幅": 0.8}
+        ]),
+    )
+    overview = _adapter(monkeypatch, module).fetch_market_overview()
+    quality = overview["data_quality"]
+    assert quality["status"] == "healthy"
+    assert quality["available_markets"] == 3
+    assert {item["key"] for item in quality["markets"]} == {"ashares", "global_indices", "precious_metals"}
+    assert "不代表每条行情的实际成交时间" in quality["timestamp_semantics"]
+
+
+def test_market_overview_marks_daily_close_fallback_as_degraded(
+    monkeypatch: pytest.MonkeyPatch, real_provider: None
+) -> None:
+    def blocked() -> pd.DataFrame:
+        raise RuntimeError("upstream unavailable")
+
+    module = _fake_akshare(
+        stock_zh_a_spot_em=lambda: _em_spot_frame(),
+        index_global_spot_em=blocked,
+        index_us_stock_sina=lambda symbol: pd.DataFrame([
+            {"date": "2026-12-17", "close": 100.0},
+            {"date": "2026-12-18", "close": 101.0},
+        ]),
+        futures_global_realtime_em=lambda: pd.DataFrame([
+            {"名称": "COMEX黄金", "最新价": 4300.0, "涨跌幅": 0.8}
+        ]),
+    )
+    overview = _adapter(monkeypatch, module).fetch_market_overview()
+    quality = overview["data_quality"]
+    assert quality["status"] == "degraded"
+    global_health = next(item for item in quality["markets"] if item["key"] == "global_indices")
+    assert global_health["state"] == "delayed"
+    assert global_health["state_label"] == "历史收盘数据"
