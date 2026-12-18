@@ -23,7 +23,7 @@ os.environ["MARKET_DATA_PROVIDER"] = "akshare"
 
 from data_ingest.market_data import AkshareMarketDataAdapter  # noqa: E402
 
-DEFAULT_SYMBOLS = ["600519", "601318", "000001", "300750", "688981", "830799"]
+DEFAULT_SYMBOLS = ["600519", "601318", "000001", "300750", "688981", "920799"]
 
 
 def parse_args() -> argparse.Namespace:
