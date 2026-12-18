@@ -35,8 +35,8 @@ RecommendationService 当前分层：
 - resonance_score：命中数量、策略强度、市场适配度组合并裁剪到 0–100；
 - quant_score：candidate.base_score × 45% + strategy_strength × 35% + resonance_score × 20%；
 - risk_score：由 risk_tags 和 market_state 计算，最高封顶 60；
-- llm_score_adjustment：可选解释模型返回的调整值；
-- total_score：clip(quant_score - risk_score + llm_score_adjustment, 0, 100)。
+- llm_score_adjustment：可选解释模型返回的建议调整值，仅保留用于审计观察，不参与排序；
+- total_score：clip(quant_score - risk_score, 0, 100)。
 
 等级：A ≥78；B ≥63；C ≥48；低于 48 为 D。
 
@@ -63,7 +63,7 @@ MockLLMExplainer 永远 adjustment=0，并标记说明为 MOCK。OpenAICompatExp
 - counter_arguments 最多 4 条；
 - 超时、网络失败、缺 key、模型返回无效 JSON 时退化为 Mock 文本，并标记 degraded。
 
-因此当前代码允许 LLM 调整综合 total_score，最大幅度 ±4；它不会直接替代 quant_score，但并非“完全不影响推荐排序”。若产品要求 LLM 只做解释、不参与分数，必须删除 llm_score_adjustment 对 total 的影响并同步测试和 API/UI 文案。
+当前采用方案 B：LLM 只负责解释与反向论据，不参与 total_score、等级或排序。模型返回的 adjustment 仍写入 llm_score_adjustment 作为诊断字段，但仅供审计，不得在 API/UI 中描述为已应用的分数修正。模型超时、网络失败、缺 key 或无效 JSON 时退化为 Mock 文本并标记 degraded；量化排序保持不变。
 
 ## 6. 多方案评分与门槛
 
