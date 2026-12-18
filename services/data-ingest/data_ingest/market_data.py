@@ -887,7 +887,7 @@ class AkshareMarketDataAdapter:
         metal_source = ""
         metal_failures: list[str] = []
         try:
-            fn, endpoint = _resolve(self._ak, "futures_global_spot_em")
+            fn, endpoint = _resolve(self._ak, "futures_global_realtime_em", "futures_global_spot_em")
             if fn is None:
                 raise RuntimeError("AkShare 未提供东方财富国际期货实时行情接口")
             frame = fn()
@@ -920,7 +920,7 @@ class AkshareMarketDataAdapter:
 
         if not metal_items:
             try:
-                fn, endpoint = _resolve(self._ak, "futures_foreign_commodity_realtime")
+                fn, endpoint = _resolve(self._ak, "futures_foreign_realtime_sina", "futures_foreign_commodity_realtime")
                 if fn is None:
                     raise RuntimeError("AkShare 未提供新浪外盘商品实时行情接口")
                 frame = fn(symbol="GC,SI")
