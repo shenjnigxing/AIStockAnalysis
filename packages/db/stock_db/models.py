@@ -216,6 +216,10 @@ class StrategyDefinition(Base):
     category: Mapped[str] = mapped_column(String(64), default="generic")
     version: Mapped[str] = mapped_column(String(32), default="1.0.0")
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    # A strategy is excluded from recommendation scoring until an auditable
+    # walk-forward + sealed-holdout report explicitly promotes it.
+    validation_status: Mapped[str] = mapped_column(String(16), default="disabled", server_default="disabled", nullable=False)
+    validation_report_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}", nullable=False)
     market_states: Mapped[str] = mapped_column(Text, default='["bullish","neutral","weak"]')
     default_params: Mapped[str] = mapped_column(Text, default="{}")
     risk_level: Mapped[str] = mapped_column(String(32), default="medium")
