@@ -48,7 +48,29 @@ def _validate_ohlc_row(row: dict[str, Any]) -> bool:
         return False
     if values["high"] < values["low"]:
         return False
-    return values["volume"] >= 0 and values["amount"] >= 0
+    if values["volume"] < 0 or values["amount"] < 0:
+        return False
+    if row.get("is_suspended") not in (None, True, False):
+        return False
+    limit_up = row.get("limit_up_price")
+    limit_down = row.get("limit_down_price")
+    if (limit_up is None) != (limit_down is None):
+        return False
+    if limit_up is not None and limit_down is not None:
+        try:
+            limit_up_value = float(limit_up)
+            limit_down_value = float(limit_down)
+        except (TypeError, ValueError):
+            return False
+        if not math.isfinite(limit_up_value) or not math.isfinite(limit_down_value):
+            return False
+        if limit_down_value <= 0 or limit_up_value <= limit_down_value:
+            return False
+        if row.get("limit_rule_source", "unknown") == "unknown":
+            return False
+        if row.get("limit_rule_version", "unknown") == "unknown":
+            return False
+    return True
 
 
 def _coerce_trade_date(value: Any) -> date | None:
