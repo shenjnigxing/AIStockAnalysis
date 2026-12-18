@@ -1858,3 +1858,13 @@ button, .actionButton, .primaryLink {
 @media (max-width: 680px) { .marketOverviewGrid { grid-template-columns: 1fr; } .marketBreadthCard { grid-column: auto; } .marketOverviewCard { padding: 18px; } .marketOverviewFoot { flex-direction: column; } }
 
 .marketQuoteTime { display: block; margin-top: 3px; color: var(--muted, #929ba6); font-size: 10px; font-weight: 400; }
+
+
+/* Market source health summary */
+.marketHealthPanel .dataMetricGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.marketHealthPanel .dataMetric strong { margin: 8px 0 5px; font-size: 16px; line-height: 1.45; }
+.marketHealthPanel .dataMetric small { margin-top: 5px; line-height: 1.5; overflow-wrap: anywhere; }
+.dataStatus.status-partial { color: #94651f; background: #fbf4e7; }
+@media (max-width: 760px) {
+  .marketHealthPanel .dataMetricGrid { grid-template-columns: 1fr; }
+}
