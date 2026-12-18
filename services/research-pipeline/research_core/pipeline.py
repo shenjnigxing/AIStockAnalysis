@@ -396,13 +396,17 @@ class ResearchPipelineService:
         run, meta = self.recommendation.run(
             market_state=self.market_state, llm_enabled=self.llm_enabled
         )
-        if run.status != "completed":
-            raise PipelineStepError("推荐引擎没有产出结果（候选池或行情快照为空）")
+        if run.status not in {"completed", "empty"}:
+            raise PipelineStepError("推荐引擎执行失败")
         items = self.recommendation.latest()
         levels: dict[str, int] = {}
         for item in items:
             levels[item.recommendation_level] = levels.get(item.recommendation_level, 0) + 1
-        detail = f"生成推荐 {len(items)} 条"
+        detail = (
+            f"生成推荐 {len(items)} 条"
+            if items
+            else "未生成推荐：暂无通过验证、启用且命中核心战法的策略；不使用未验证战法凑榜。"
+        )
         if items:
             top = items[0]
             detail += f"，最高 {top.recommendation_level} 级 {top.symbol}（{top.total_score}）"
