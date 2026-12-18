@@ -55,7 +55,7 @@ export default async function BacktestsPage() {
     max_participation_rate: "最大成交量参与率", stamp_tax_rate: "卖出印花税率",
     pending_orders_at_end: "期末未成交信号", unfilled_order_count: "未成交委托数",
     ending_cash: "期末现金", ending_market_value: "期末持仓市值", ending_equity: "期末总权益",
-    research_provenance: "行情快照与来源"
+    research_provenance: "行情快照与来源", performance_status: "回测验证状态"
   };
   const percentageMetrics = new Set(["total_return", "annual_return", "benchmark_return", "excess_return", "max_drawdown", "volatility", "downside_volatility", "win_rate", "turnover", "slippage_impact", "cost_impact", "market_impact_cost", "slippage_cost", "max_participation_rate", "stamp_tax_rate"]);
   const formatMetric = (key: string, value: unknown) => {
@@ -68,6 +68,7 @@ export default async function BacktestsPage() {
     if (key === "capacity_hint") return ({ low: "较低", medium: "中等", high: "较高" } as Record<string, string>)[String(value)] ?? "未评估";
     if (key === "execution_constraints_verified") return value === true ? "已核验" : "未核验，不允许受限成交";
     if (key === "execution_model") return "收盘后生成信号，下一交易日开盘撮合";
+    if (key === "performance_status") return value === "execution_constraints_verified" ? "成交约束已核验" : "执行约束未核验，结果降级展示";
     if (key === "execution_restriction_counts" && value && typeof value === "object") {
       const labels: Record<string, string> = {
         suspension_status_unknown: "停牌状态未知",
@@ -99,7 +100,8 @@ export default async function BacktestsPage() {
   const statusLabel = (status: unknown) => {
     const normalized = String(status).toLowerCase();
     const labels: Record<string, string> = {
-      completed: "已完成",
+      completed: "已完成（成交约束已核验）",
+      degraded: "已完成（执行约束未核验）",
       running: "运行中",
       pending: "排队中",
       failed: "失败"
