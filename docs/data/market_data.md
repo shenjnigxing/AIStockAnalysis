@@ -63,6 +63,20 @@ PIT Repository 只允许追加；相同内容重试幂等，已存在日期快�
 
 事件表增加 published_at、upstream_provider 和 source_url。EventFeedRepository.for_symbols_as_of(symbols, available_as_of) 只返回发布时间明确且不晚于决策时点的事件；发布时间缺失或晚于决策时点的记录一律排除。事件源接入和历史事件回填尚未完成，event_driven 方案继续 unavailable。
 
+### PIT 数据源评估（尚未接入）
+
+当前调研到的可用接口组合：
+
+| 数据 | 候选接口 | 历史口径与权限 | 接入约束 |
+|---|---|---|---|
+| 每日 ST 状态 | TuShare Pro stock_st | 可按 trade_date 查询历史每日 ST 名单，数据从 2000-01-01 起；权限 3000 积分，单次最多 1000 行 | 每个交易日必须确认接口成功且返回完整，不能把接口失败解释为“无 ST” |
+| 每日总/流通市值 | TuShare Pro daily_basic | 按 trade_date 拉取历史 total_mv / circ_mv；权限 2000 积分，单次最多 6000 行；原始单位万元 | 入库前乘 10,000 统一为 CNY；逐日检查证券覆盖率 |
+| 行业历史成分 | TuShare Pro index_member_all | 提供 in_date / out_date 行业成分区间；权限 2000 积分，单次最多 2000 行 | 按 in_date <= trade_date 且 (out_date 为空或 out_date >= trade_date) 重建时点行业，不用 is_new 当前标志回填历史 |
+
+官方文档：stock_st、daily_basic、index_member_all。TuShare Pro 需要 token 和相应积分；目前仓库没有接入 TuShare token，也没有验证账户权限，故只作为候选方案，不自动启用。正式接入前应做单日 canary、全量分页/行数核验、字段单位核验、跨源抽样对账和历史覆盖报告。
+
+公开 GitHub 数据集也发现有免费构建的历史快照，但 README 声明的行业覆盖是月度行业快照，未声明每日总/流通市值；不能单独满足每日行业和市值 PIT 要求，且需先核实许可和可复现性，暂不作为生产源。
+
 ## 5. 来源追踪字段
 
 - source_provider：系统选择的适配器，例如 akshare 或 mock。
