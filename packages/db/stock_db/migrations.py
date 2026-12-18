@@ -222,7 +222,7 @@ MIGRATIONS: tuple[Migration, ...] = (
             "CREATE INDEX IF NOT EXISTS ix_security_pit_snapshots_symbol ON security_pit_snapshots (symbol)",
             "CREATE INDEX IF NOT EXISTS ix_security_pit_snapshots_trade_date ON security_pit_snapshots (trade_date)",
         ),
-    ),,
+    ),
     Migration(
         15,
         "add_event_publication_time_provenance",
