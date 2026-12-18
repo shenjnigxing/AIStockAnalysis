@@ -800,7 +800,7 @@ class AkshareMarketDataAdapter:
                 row = matched.iloc[0]
                 items.append({
                     "name": label, "price": _to_float(row[price_col]),
-                    "change_pct": _to_float(row[change_col]),
+                    "change_pct": _to_float(row[change_col]), "unit": "点",
                     "time": str(row[time_col]) if time_col else "",
                 })
             result["global_indices"] = {
@@ -833,7 +833,7 @@ class AkshareMarketDataAdapter:
                 row = matched.iloc[0]
                 items.append({
                     "name": label, "price": _to_float(row[price_col]),
-                    "change_pct": _to_float(row[change_col]),
+                    "change_pct": _to_float(row[change_col]), "unit": "美元/盎司",
                 })
             result["precious_metals"] = {
                 "available": bool(items), "items": items, "source": endpoint or "国际期货行情",
