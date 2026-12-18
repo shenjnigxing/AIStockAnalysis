@@ -14,6 +14,13 @@ from stock_common.clock import trading_day
 router = APIRouter()
 
 
+@router.get("/overview")
+def market_overview() -> dict:
+    """Return the A-share breadth, global indices and precious-metals snapshot."""
+    adapter = AkshareMarketDataAdapter()
+    return adapter.fetch_market_overview()
+
+
 @router.get("/{symbol}/chart")
 def stock_chart(
     symbol: str,
