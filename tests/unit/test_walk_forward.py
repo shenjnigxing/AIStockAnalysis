@@ -25,6 +25,7 @@ def valid_metrics():
         "win_rate": 0.55,
         "pnl_ratio": 1.4,
         "benchmark_return": 0.05,
+        "execution_constraints_verified": True,
         "cost_assumptions": {
             "commission": 0.0003,
             "stamp_tax": 0.0005,
@@ -63,6 +64,10 @@ def test_holdout_is_never_passed_to_parameter_selector():
         select_parameters=select,
         evaluate=lambda params, sample: valid_metrics(),
         promotion_check=lambda folds, holdout: True,
+        source_snapshot_sha256="a" * 64,
+        code_commit_sha="b" * 40,
+        strategy_version="ma5-ma20-v1",
+        cost_model_version="cost-v3",
     )
 
     assert len(selector_ranges) == 4
@@ -81,6 +86,10 @@ def test_missing_out_of_sample_metrics_fail_closed():
             select_parameters=lambda train, limit: ({"lookback": 20}, 1),
             evaluate=lambda params, sample: {"annual_return": 0.1},
             promotion_check=lambda folds, holdout: True,
+            source_snapshot_sha256="a" * 64,
+            code_commit_sha="b" * 40,
+            strategy_version="ma5-ma20-v1",
+            cost_model_version="cost-v3",
         )
 
 
@@ -107,4 +116,48 @@ def test_incomplete_cost_assumptions_fail_closed():
             select_parameters=lambda train, limit: ({"lookback": 20}, 1),
             evaluate=lambda params, sample: metrics,
             promotion_check=lambda folds, holdout: True,
+        )
+
+
+def test_walk_forward_requires_verified_snapshot_and_execution_evidence():
+    bars = make_bars(700)
+    kwargs = {
+        "config": WalkForwardConfig(folds=3, test_bars=50, holdout_bars=100, min_train_bars=200),
+        "select_parameters": lambda train, limit: ({"lookback": 20}, 1),
+        "evaluate": lambda params, sample: valid_metrics(),
+        "promotion_check": lambda folds, holdout: True,
+        "source_snapshot_sha256": "a" * 64,
+        "code_commit_sha": "b" * 40,
+        "strategy_version": "ma5-ma20-v1",
+        "cost_model_version": "cost-v3",
+    }
+    report = run_walk_forward_validation(bars, **kwargs)
+    assert report["provenance"]["source_snapshot_sha256"] == "a" * 64
+    assert report["provenance"]["code_commit_sha"] == "b" * 40
+
+    kwargs["source_snapshot_sha256"] = "not-a-hash"
+    with pytest.raises(WalkForwardValidationError, match="64位行情快照"):
+        run_walk_forward_validation(bars, **kwargs)
+
+    kwargs["source_snapshot_sha256"] = "a" * 64
+    kwargs["evaluate"] = lambda params, sample: {**valid_metrics(), "execution_constraints_verified": False}
+    with pytest.raises(WalkForwardValidationError, match="执行限制证据不完整"):
+        run_walk_forward_validation(bars, **kwargs)
+
+
+def test_walk_forward_rejects_negative_or_non_finite_cost_assumptions():
+    bars = make_bars(700)
+    metrics = valid_metrics()
+    metrics["cost_assumptions"]["slippage"] = -0.001
+    with pytest.raises(WalkForwardValidationError, match="有限非负数"):
+        run_walk_forward_validation(
+            bars,
+            config=WalkForwardConfig(folds=3, test_bars=50, holdout_bars=100, min_train_bars=200),
+            select_parameters=lambda train, limit: ({"lookback": 20}, 1),
+            evaluate=lambda params, sample: metrics,
+            promotion_check=lambda folds, holdout: True,
+            source_snapshot_sha256="a" * 64,
+            code_commit_sha="b" * 40,
+            strategy_version="ma5-ma20-v1",
+            cost_model_version="cost-v3",
         )
