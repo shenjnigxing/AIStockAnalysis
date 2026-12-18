@@ -69,37 +69,46 @@ def stock_chart(
             except Exception as exc:
                 upstream_error = str(exc)
 
-        if live_bars:
-            rows = live_bars[-(390 if period == "intraday" else 1950):]
-            bars = [
-                {
-                    "time": row["bar_time"].isoformat(),
-                    "open": float(row["open"]), "high": float(row["high"]),
-                    "low": float(row["low"]), "close": float(row["close"]),
-                    "volume": float(row.get("volume") or 0), "amount": float(row.get("amount") or 0),
-                }
-                for row in rows
-            ]
+        # Combine upstream and persisted bars. Public minute endpoints often
+        # return only the latest session; using either source alone made the
+        # five-day tab appear empty or incomplete after a restart.
+        limit = 390 if period == "intraday" else 390 * 5
+        stored_rows = uow.minute_bars.recent(symbol, provider, limit=limit)
+        merged: dict[str, dict] = {}
+        for row in stored_rows:
+            merged[row.bar_time.isoformat()] = {
+                "time": row.bar_time.isoformat(),
+                "open": float(row.open), "high": float(row.high),
+                "low": float(row.low), "close": float(row.close),
+                "volume": float(row.volume or 0), "amount": float(row.amount or 0),
+            }
+        for row in live_bars:
+            stamp = row["bar_time"].isoformat()
+            merged[stamp] = {
+                "time": stamp,
+                "open": float(row["open"]), "high": float(row["high"]),
+                "low": float(row["low"]), "close": float(row["close"]),
+                "volume": float(row.get("volume") or 0), "amount": float(row.get("amount") or 0),
+            }
+        bars = sorted(merged.values(), key=lambda item: item["time"])
+        if period == "intraday":
+            bars = [bar for bar in bars if bar["time"][:10] == session_day.isoformat()]
+        bars = bars[-limit:]
+        if live_bars and stored_rows:
+            source = f"{adapter.upstream_usage.get('minute', '上游')} + 本地行情库"
+            notice = f"已合并{source}分钟行情；分钟线为不复权价格。"
+        elif live_bars:
             source = adapter.upstream_usage.get("minute", "实时行情源")
             notice = f"已从{source}获取分钟行情；分钟线为不复权价格。"
+        elif bars:
+            source = "本地行情库"
+            notice = "上游分钟接口暂不可用，当前展示本地已保存的分钟行情；分钟线为不复权价格。"
+        elif provider == "mock":
+            source = provider
+            notice = "当前为模拟行情模式，尚无该标的分钟数据。切换真实行情源并同步分钟行情后查看。"
         else:
-            limit = 390 if period == "intraday" else 1950
-            rows = uow.minute_bars.recent(symbol, provider, limit=limit)
-            bars = [
-                {
-                    "time": row.bar_time.isoformat(),
-                    "open": float(row.open), "high": float(row.high),
-                    "low": float(row.low), "close": float(row.close),
-                    "volume": float(row.volume or 0), "amount": float(row.amount or 0),
-                }
-                for row in rows
-            ]
-            if bars:
-                notice = "当前展示本地已保存的分钟行情；分钟线为不复权价格。"
-            elif provider == "mock":
-                notice = "当前为模拟行情模式，尚无该标的分钟数据。切换真实行情源并同步分钟行情后查看。"
-            else:
-                notice = f"暂未取得该周期分钟行情。{upstream_error or '请检查行情数据源后重试。'}"
+            source = provider
+            notice = f"暂未取得该周期分钟行情。{upstream_error or '请检查行情数据源后重试。'}"
         return {
             "symbol": symbol, "name": name, "period": period, "adjust": "none",
             "bars": bars, "count": len(bars), "provider": adapter.upstream_usage.get("minute", provider),
