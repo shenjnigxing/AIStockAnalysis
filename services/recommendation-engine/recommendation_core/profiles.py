@@ -62,8 +62,23 @@ def _profile_gate_issue(
     required_hits = PROFILE_CORE_HITS.get(profile_key, set())
     if required_hits and not (required_hits & hit_strategy_keys):
         return "未命中该方案的核心战法"
-    if profile_key == "trend_pullback" and float(features.get("price_vs_ma20_pct", -1.0)) < 0:
-        return "现价低于20日均线，趋势支撑条件不成立"
+    if profile_key == "trend_pullback":
+        if float(features.get("price_vs_ma20_pct", -1.0)) < 0:
+            return "现价低于20日均线，趋势支撑条件不成立"
+        if "momentum_5d" not in features or float(features["momentum_5d"]) >= 0:
+            return "近5日未出现回撤，不能标记为缩量回踩"
+        if "vol_ratio" not in features or float(features["vol_ratio"]) > 1.0:
+            return "回撤期间量能未收缩，不满足缩量回踩"
+        if (
+            "pullback_ma10_distance_pct" not in features
+            or float(features["pullback_ma10_distance_pct"]) > 3.0
+        ):
+            return "价格未回到10日均线附近，回踩位置未确认"
+        if (
+            float(features.get("change_pct", 0.0)) <= -3.0
+            and float(features.get("vol_ratio", 0.0)) >= 1.2
+        ):
+            return "放量下跌，存在破位风险，不按回踩机会处理"
     if profile_key == "volume_breakout":
         if float(features.get("breakout_pct", 0.0)) <= 0:
             return "未有效突破近20个交易日压力位"
