@@ -117,13 +117,13 @@ def _surge_penalty(return_5d: float, return_20d: float, distance_ma20: float, se
     notes: list[str] = []
     if return_5d > 12.0:
         penalty += min(12.0, (return_5d - 12.0) * 0.8 + 2.0)
-        notes.append(f"近5日涨幅{ return_5d:.1f }%，短期过热")
+        notes.append(f"近5日涨幅{return_5d:.1f}%，短期过热")
     if return_20d > 25.0:
         penalty += min(16.0, (return_20d - 25.0) * 0.35 + 3.0)
-        notes.append(f"近20日涨幅{ return_20d:.1f }%，避免追高")
+        notes.append(f"近20日涨幅{return_20d:.1f}%，避免追高")
     if distance_ma20 > 12.0:
         penalty += min(10.0, (distance_ma20 - 12.0) * 0.5 + 2.0)
-        notes.append(f"价格高于MA20约{ distance_ma20:.1f }%，乖离偏大")
+        notes.append(f"价格高于MA20约{distance_ma20:.1f}%，乖离偏大")
     return min(30.0, penalty * sensitivity), notes
 
 
@@ -158,11 +158,6 @@ class RecommendationProfileService:
         symbols = [symbol for symbol in symbols if symbol in quotes]
         names = self.uow.stock_master.names_by_symbols(symbols)
         enabled = set(self._enabled_keys())
-        all_profile_keys = {
-            key for profile in PROFILE_SPECS for key in profile["strategy_weights"]
-        }
-        strategy_keys = sorted(enabled.intersection(all_profile_keys))
-
         profiles: list[dict[str, Any]] = []
         for spec in PROFILE_SPECS:
             weights = spec["strategy_weights"]
@@ -176,8 +171,7 @@ class RecommendationProfileService:
                 bars = self.uow.daily_bars.recent(symbol, self.provider, limit=60)
                 bars = list(reversed(bars))
                 closes = [float(bar.close or 0.0) for bar in bars if float(bar.close or 0.0) > 0]
-                amounts = [float(bar.amount or 0.0) for bar in bars[-20:] if float(bar.amount or 0.0) > 0]
-                if not closes:
+                        if not closes:
                     continue
                 context = {
                     "market_state": market_state,
@@ -207,10 +201,11 @@ class RecommendationProfileService:
                 return_20d = _pct_change(closes[-1], closes[-21]) if len(closes) >= 21 else 0.0
                 ma20 = mean(closes[-20:]) if len(closes) >= 20 else mean(closes)
                 distance_ma20 = (float(quote.price) / ma20 - 1.0) * 100.0 if ma20 > 0 else 0.0
-                daily_volatility = mean(
-                    ((float(bar.high) - float(bar.low)) / float(bar.close) * 100.0)
+                daily_ranges = [
+                    (float(bar.high) - float(bar.low)) / float(bar.close) * 100.0
                     for bar in bars[-20:] if float(bar.close or 0.0) > 0
-                ) if bars else 0.0
+                ]
+                daily_volatility = mean(daily_ranges) if daily_ranges else 0.0
                 penalty, surge_notes = _surge_penalty(
                     return_5d, return_20d, distance_ma20, float(spec["surge_sensitivity"])
                 )
