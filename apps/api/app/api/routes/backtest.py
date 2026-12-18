@@ -24,11 +24,20 @@ def run_backtest(payload: BacktestRunRequest, uow: UnitOfWork = Depends(get_uow)
 def run_walk_forward(
     payload: WalkForwardRunRequest, uow: UnitOfWork = Depends(get_uow)
 ) -> dict:
+    strategy_service = StrategyService(uow)
+    # Revalidation starts by withdrawing any prior promotion state. If execution
+    # fails midway, the strategy remains pending rather than retaining stale pass.
+    strategy_service.set_validation_status(
+        payload.strategy_key,
+        "pending",
+        {
+            "validation_method": "expanding_window_walk_forward_with_sealed_holdout",
+            "status_reason": "walk_forward_validation_started",
+        },
+    )
     report = container.walk_forward_backtest(uow).run(payload.model_dump())
     status = "passed" if report.get("promotion_eligible") is True else "failed"
-    strategy = StrategyService(uow).set_validation_status(
-        payload.strategy_key, status, report
-    )
+    strategy = strategy_service.set_validation_status(payload.strategy_key, status, report)
     return {
         "strategy_key": payload.strategy_key,
         "validation_status": strategy.validation_status if strategy else "not_found",
