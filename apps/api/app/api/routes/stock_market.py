@@ -55,7 +55,7 @@ def stock_chart(
         try:
             adapter = AkshareMarketDataAdapter()
             rows = adapter.fetch_daily_bars_adjusted(
-                symbol, trading_day() - timedelta(days=900), trading_day(), "qfq"
+                symbol, trading_day() - timedelta(days=1800), trading_day(), "qfq"
             )
         except Exception as exc:
             raise HTTPException(
@@ -71,7 +71,7 @@ def stock_chart(
             }
             for row in rows
         ]
-        bars = bars[-260:]
+        bars = bars[-1200:]
         source = adapter.upstream_usage.get("daily_qfq", "AkShare")
         return {
             "symbol": symbol, "name": name, "period": period, "adjust": "qfq",
@@ -80,7 +80,7 @@ def stock_chart(
             "notice": "" if bars else "上游未返回前复权日线。",
         }
 
-    rows = list(reversed(uow.daily_bars.recent(symbol, provider, limit=260)))
+    rows = list(reversed(uow.daily_bars.recent(symbol, provider, limit=1200)))
     bars = [
         {
             "time": row.trade_date.isoformat(),
