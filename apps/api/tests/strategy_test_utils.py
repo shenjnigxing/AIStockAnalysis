@@ -17,8 +17,27 @@ def promote_strategies_for_acceptance_tests() -> None:
     report = {
         "validation_method": "expanding_window_walk_forward_with_sealed_holdout",
         "fold_count": 3,
-        "folds": [],
-        "final_holdout": {"bars": 126, "metrics": _metrics()},
+        "folds": [
+            {
+                "fold": 1, "train_start": "2020-01-01", "train_end": "2021-01-01",
+                "test_start": "2021-01-02", "test_end": "2021-03-31",
+                "train_bars": 252, "test_bars": 63, "parameter_trials": 3, "metrics": _metrics(),
+            },
+            {
+                "fold": 2, "train_start": "2020-01-01", "train_end": "2021-03-31",
+                "test_start": "2021-04-01", "test_end": "2021-06-30",
+                "train_bars": 315, "test_bars": 63, "parameter_trials": 3, "metrics": _metrics(),
+            },
+            {
+                "fold": 3, "train_start": "2020-01-01", "train_end": "2021-06-30",
+                "test_start": "2021-07-01", "test_end": "2021-09-30",
+                "train_bars": 378, "test_bars": 63, "parameter_trials": 3, "metrics": _metrics(),
+            },
+        ],
+        "final_holdout": {
+            "start": "2021-10-01", "end": "2022-03-31", "bars": 126,
+            "parameter_trials_before_holdout": 3, "metrics": _metrics(),
+        },
         "parameter_search_trials": 12,
         "holdout_used_for_parameter_selection": False,
         "promotion_eligible": True,
