@@ -77,19 +77,35 @@ def test_module1_quality_issue_recorded_for_invalid_ohlc(monkeypatch) -> None:
             }
         ]
 
+    symbol = "999998"
+    trade_day = date(2026, 3, 28)
     monkeypatch.setattr(AkshareMarketDataAdapter, "fetch_daily_bars", broken_daily_bars, raising=True)
     with SessionLocal() as db:
         service = DataSyncService(UnitOfWork.for_session(db))
-        job = service.sync_daily(symbols=["000001"], start_date=date(2026, 3, 28), end_date=date(2026, 3, 28))
-        assert job.status == "completed"
+        job = service.sync_daily(symbols=[symbol], start_date=trade_day, end_date=trade_day)
+        assert job.status == "partial"
 
     with SessionLocal() as db:
         issue_count = db.scalar(
             select(func.count())
             .select_from(DataQualityIssue)
-            .where(DataQualityIssue.issue_type == "invalid_ohlc", DataQualityIssue.symbol == "000001")
+            .where(DataQualityIssue.issue_type == "invalid_ohlc", DataQualityIssue.symbol == symbol)
         )
         assert issue_count >= 1
+        checkpoint = db.scalar(
+            select(SyncCheckpoint).where(
+                SyncCheckpoint.job_type == "daily",
+                SyncCheckpoint.scope_key == symbol,
+            )
+        )
+        saved_rows = db.scalar(
+            select(func.count())
+            .select_from(DailyBar)
+            .where(DailyBar.symbol == symbol, DailyBar.trade_date == trade_day)
+        )
+        assert checkpoint is not None
+        assert checkpoint.checkpoint_value == ""
+        assert saved_rows == 0
 
 
 def test_module1_screener_topn_and_presets_flow() -> None:
