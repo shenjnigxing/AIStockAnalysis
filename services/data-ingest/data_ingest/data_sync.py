@@ -186,6 +186,7 @@ class DataSyncService:
             total_rows = 0
             failed: list[str] = []
             upstream_by_symbol: dict[str, str] = {}
+            calendar_validation_by_symbol: dict[str, str] = {}
 
             for symbol in target_symbols:
                 checkpoint = self.uow.sync_checkpoints.get_or_create("daily", symbol)
@@ -280,8 +281,12 @@ class DataSyncService:
                     continue
 
                 expected_open_dates = self.uow.trading_calendar.open_dates_between(start, end)
+                calendar_validation_by_symbol[symbol] = (
+                    "checked_known_open_dates" if expected_open_dates else "unverified_no_known_open_dates"
+                )
                 missing_dates = sorted(expected_open_dates - set(trade_dates))
                 if missing_dates:
+                    calendar_validation_by_symbol[symbol] = "failed_missing_known_open_dates"
                     failed.append(symbol)
                     missing_text = ",".join(item.isoformat() for item in missing_dates[:20])
                     self.uow.data_quality_issues.add(
@@ -306,6 +311,7 @@ class DataSyncService:
                 "upstream_provider": providers[0] if len(providers) == 1 else ("mixed" if providers else self.adapter.provider_name),
                 "upstream_providers": providers,
                 "upstream_by_symbol": upstream_by_symbol,
+                "calendar_validation_by_symbol": calendar_validation_by_symbol,
             }
 
         params = {"symbols": symbols, "start_date": start_date, "end_date": end_date}
