@@ -415,7 +415,7 @@ def test_backtest_default_history_gate_is_756_bars(uow: UnitOfWork) -> None:
     from backtest_core.backtest import BacktestService, MIN_BARS
 
     assert MIN_BARS == 756
-    start = date(2022, 1, 1)
+    start = date(2024, 1, 1)
     for offset in range(755):
         price = 10.0 + offset * 0.001
         uow.session.add(
