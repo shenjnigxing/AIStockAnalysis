@@ -86,7 +86,15 @@ LiveTradingService.place()：
 
 **人工复核与 auto_submit 是两种不同条件。** auto_submit 关闭时，不能从 UI 传一个 true 就绕过配置门；RiskService 会加入 auto_submit_disabled 复核规则。
 
-## 6. API
+## 6. 人工确认配置的实际行为
+
+OrderRequest.manual_ack 当前默认 false。RiskService 只在具体规则触发时加入人工复核，例如推荐等级低于最低等级、达到日委托计数限制；它没有在每次实盘下单时无条件要求 manual_ack=true。
+
+Settings 中虽然存在 REQUIRE_MANUAL_ACK=true，但当前 RiskService 和 LiveTradingService 并未读取该配置。不能据此宣称每笔实盘订单都由该环境变量强制确认。该项应列为待修复安全缺口；在修复并补充 API 与服务级测试前，不应将真实券商接入视为可用。
+
+此外，当前风控使用仿真账户资产/持仓作为部分估算输入，实盘资产同步尚未完整注入风险计算。
+
+## 7. API
 
 - POST /api/live/order/preview
 - POST /api/live/order

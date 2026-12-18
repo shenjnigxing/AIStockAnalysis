@@ -21,9 +21,10 @@ market.
   quality issues.
 - **Market scanner** — a condition engine that turns the latest provider
   snapshot into a ranked candidate pool and a Top100.
-- **Strategy centre** — 20 pluggable, parameterised rules across emotion,
-  trend, volume-price, fund and event categories, with enable/disable state
-  and versioned parameters.
+- **Strategy centre** — 20 pluggable heuristic rules across emotion, trend,
+  volume-price, fund and event categories, with enable/disable state and
+  parameter version history. Arbitrary saved parameters do not yet drive the
+  scoring formulas.
 - **Recommendation engine** — fuses the candidate pool with strategy hits,
   the market state and a risk penalty into an explainable A/B/C/D ranking,
   with an optional LLM explanation and counter arguments.
@@ -231,8 +232,9 @@ data/           runtime state: database and backups
   +/-4; the Mock explainer always returns zero adjustment.
 - The mock broker never contacts a real account. The East Money adapter is a
   placeholder that reports itself as not ready.
-- Kill switch, grey-trading limits and a mandatory manual acknowledgement
-  guard the live channel.
+- Kill switch, grey-trading limits and rule-triggered manual review guard
+  the live channel. A universal mandatory acknowledgement setting is present
+  in configuration but is not yet enforced by the current order path.
 - Set `API_TOKEN` if the service is reachable beyond your own machine.
 
 ## Licence

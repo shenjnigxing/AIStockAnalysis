@@ -43,7 +43,7 @@
 | REQUIRE_MANUAL_ACK | true | 人工确认配置 |
 | API_TOKEN | 空 | API 访问令牌 |
 
-完整变量模板以仓库 .env.example 为准。Settings 模型中未定义的环境变量不会自动成为应用配置。
+完整变量模板以仓库 .env.example 为准。Settings 模型中未定义的环境变量不会自动成为应用配置。**REQUIRE_MANUAL_ACK 虽已在 Settings 中定义并在 .env.example 中给出 true 默认值，但当前订单风控和实盘服务没有读取该字段**，因此不能将它视为已生效的全局强制确认门。
 
 ## 3. Provider 行为
 

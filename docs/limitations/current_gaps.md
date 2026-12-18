@@ -56,7 +56,9 @@
 - EastMoneyAdapter 当前 not ready，没有实现真实私有交易协议。
 - 当前无真实账户生产验收，不得把 live API 的存在理解成已具备可用实盘接入。
 - 实盘必须保留人工确认、灰度配置、策略白名单和 Kill Switch。
-- RiskService 当前读取仿真账户现金/持仓估算部分风险指标，不是券商真实账户快照。
+- RiskService 当前读取仿真账户现金/持仓估算部分风险指标，不是券商真实账户快照；实盘日委托计数也复用 paper_orders。
+- REQUIRE_MANUAL_ACK 配置目前没有接入 RiskService / LiveTradingService；manual_ack 只对部分具体复核规则生效，不是每笔实盘订单的全局强制门。
+- 仿真撮合仅拒绝少于 100 股的买单，没有强制 100 股整数倍；回测会向下取整至 100 股整数倍，两者规则不一致。
 
 ## 5. LLM
 

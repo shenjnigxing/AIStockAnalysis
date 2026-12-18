@@ -87,7 +87,9 @@ warnings 包括大额委托和仓位靠近阈值。复核不是自动放行；Li
 另外：
 - max_position_ratio 默认 0.30；超过该值已加入 hard reject；
 - max_total_position_ratio 默认 0.80，但当前代码先检查 0.30 的 hard rule，超过 0.80 时同样已触发 hard reject，因此其 manual warning 分支在默认设置下无法单独实现“超过 80% 才提醒”的直觉效果。修改时应明确区分单标的与总仓位的独立变量和规则；
-- _consecutive_losses() 使用仿真卖出成交和当前持仓成本估算，不是完整的已实现 P&L 账本。
+- 日委托计数使用 paper_orders Repository；当前实盘渠道也复用了这个计数来源，不是券商实际成交/委托计数；
+- _consecutive_losses() 使用仿真卖出成交和当前持仓成本估算，不是完整的已实现 P&L 账本；
+- Settings 中存在 REQUIRE_MANUAL_ACK=true，但 RiskService / LiveTradingService 当前没有读取该配置。manual_ack 请求字段默认 false，当前只在低于最低推荐等级、日委托计数触顶等具体规则触发时要求确认，并非每笔实盘委托都强制人工确认。该配置目前属于未接通的配置项，必须在修复前保持明确披露。
 
 这些行为在统一风控升级前必须保留在文档和测试中，不应将设计意图误写成当前事实。
 
