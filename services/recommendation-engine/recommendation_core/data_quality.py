@@ -13,15 +13,21 @@ MAX_DAILY_BAR_AGE_DAYS = 12
 MIN_DAILY_BARS = 20
 
 
+def _field(record: object, name: str):
+    if isinstance(record, dict):
+        return record.get(name)
+    return getattr(record, name, None)
+
+
 def quote_quality_issue(quote: object, now: datetime | None = None) -> str | None:
     """Return a rejection reason for invalid or stale A-share quotes."""
     try:
-        price = float(getattr(quote, "price", None))
+        price = float(_field(quote, "price"))
     except (TypeError, ValueError):
         return "实时价格缺失或非数值"
     if not math.isfinite(price) or price <= 0:
         return "实时价格无效"
-    quote_time = getattr(quote, "quote_time", None)
+    quote_time = _field(quote, "quote_time")
     if not isinstance(quote_time, datetime):
         return "缺少行情时间，无法验证新鲜度"
     current = now or utcnow()
@@ -43,7 +49,7 @@ def daily_history_quality_issue(bars: list[object], today: date | None = None) -
     if len(bars) < MIN_DAILY_BARS:
         return f"有效日线不足{MIN_DAILY_BARS}根"
     current_day = today or trading_day()
-    latest_date = getattr(bars[-1], "trade_date", None)
+    latest_date = _field(bars[-1], "trade_date")
     if isinstance(latest_date, str):
         try:
             latest_date = date.fromisoformat(latest_date)
@@ -55,7 +61,7 @@ def daily_history_quality_issue(bars: list[object], today: date | None = None) -
         return "最新日线已过期"
     previous_date: date | None = None
     for bar in bars[-MIN_DAILY_BARS:]:
-        trade_date = getattr(bar, "trade_date", None)
+        trade_date = _field(bar, "trade_date")
         if isinstance(trade_date, str):
             try:
                 trade_date = date.fromisoformat(trade_date)
@@ -67,10 +73,10 @@ def daily_history_quality_issue(bars: list[object], today: date | None = None) -
             return "日线日期重复或顺序异常"
         previous_date = trade_date
         try:
-            open_price = float(getattr(bar, "open"))
-            high = float(getattr(bar, "high"))
-            low = float(getattr(bar, "low"))
-            close = float(getattr(bar, "close"))
+            open_price = float(_field(bar, "open"))
+            high = float(_field(bar, "high"))
+            low = float(_field(bar, "low"))
+            close = float(_field(bar, "close"))
         except (TypeError, ValueError):
             return "日线OHLC字段缺失或非数值"
         values = (open_price, high, low, close)
