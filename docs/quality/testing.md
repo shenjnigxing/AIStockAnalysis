@@ -83,6 +83,7 @@ CI 当前没有自动运行 Playwright、外网行情验收或真实券商测试
 - 仿真限价买卖条件；
 - 缺少市场价不撮合；
 - 实盘人工复核；
+- REQUIRE_MANUAL_ACK 未确认时 LiveTradingService 保持 previewed，且不调用 broker.place_order；确认后仅进入 MockBroker 测试提交路径；
 - Broker not-ready 不得提交；
 - Replay/Audit 记录与订单状态一致。
 
