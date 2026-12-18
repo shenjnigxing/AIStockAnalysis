@@ -1,7 +1,7 @@
 """Stock chart data endpoints backed by persisted or explicitly adjusted market data."""
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -33,22 +33,59 @@ def stock_chart(
     name = uow.stock_master.names_by_symbols([symbol]).get(symbol, "")
     provider = settings.effective_market_data_provider
     if period in {"intraday", "five_day"}:
-        limit = 390 if period == "intraday" else 1950
-        rows = uow.minute_bars.recent(symbol, provider, limit=limit)
-        bars = [
-            {
-                "time": row.bar_time.isoformat(),
-                "open": float(row.open), "high": float(row.high),
-                "low": float(row.low), "close": float(row.close),
-                "volume": float(row.volume or 0), "amount": float(row.amount or 0),
-            }
-            for row in rows
-        ]
+        # Minute bars are not reliably pre-populated by the daily sync job.
+        # Fetch the requested window on demand from the real upstream so that
+        # selecting "five days" does not depend on a manual, tiny 30-minute sync.
+        adapter = AkshareMarketDataAdapter()
+        upstream_error = ""
+        live_bars: list[dict] = []
+        if provider != "mock":
+            session_day = trading_day()
+            if period == "intraday":
+                start_time = datetime.combine(session_day, datetime.min.time()).replace(hour=9, minute=0)
+            else:
+                start_time = datetime.combine(session_day - timedelta(days=10), datetime.min.time())
+            end_time = datetime.combine(session_day, datetime.max.time()).replace(microsecond=0)
+            try:
+                live_bars = adapter.fetch_minute_bars(symbol, start_time, end_time)
+            except Exception as exc:
+                upstream_error = str(exc)
+
+        if live_bars:
+            rows = live_bars[-(390 if period == "intraday" else 1950):]
+            bars = [
+                {
+                    "time": row["bar_time"].isoformat(),
+                    "open": float(row["open"]), "high": float(row["high"]),
+                    "low": float(row["low"]), "close": float(row["close"]),
+                    "volume": float(row.get("volume") or 0), "amount": float(row.get("amount") or 0),
+                }
+                for row in rows
+            ]
+            source = adapter.upstream_usage.get("minute", "实时行情源")
+            notice = f"已从{source}获取分钟行情；分钟线为不复权价格。"
+        else:
+            limit = 390 if period == "intraday" else 1950
+            rows = uow.minute_bars.recent(symbol, provider, limit=limit)
+            bars = [
+                {
+                    "time": row.bar_time.isoformat(),
+                    "open": float(row.open), "high": float(row.high),
+                    "low": float(row.low), "close": float(row.close),
+                    "volume": float(row.volume or 0), "amount": float(row.amount or 0),
+                }
+                for row in rows
+            ]
+            if bars:
+                notice = "当前展示本地已保存的分钟行情；分钟线为不复权价格。"
+            elif provider == "mock":
+                notice = "当前为模拟行情模式，尚无该标的分钟数据。切换真实行情源并同步分钟行情后查看。"
+            else:
+                notice = f"暂未取得该周期分钟行情。{upstream_error or '请检查行情数据源后重试。'}"
         return {
             "symbol": symbol, "name": name, "period": period, "adjust": "none",
-            "bars": bars, "count": len(bars), "provider": provider,
-            "available": bool(bars),
-            "notice": "" if bars else "本地尚无该周期分钟线。请先在数据中心同步分钟行情；系统不会用模拟数据填充真实行情。",
+            "bars": bars, "count": len(bars), "provider": adapter.upstream_usage.get("minute", provider),
+            "available": bool(bars), "notice": notice,
         }
 
     if adjust == "qfq":
