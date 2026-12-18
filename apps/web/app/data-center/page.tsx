@@ -48,7 +48,7 @@ function resultSummary(result?: Record<string, unknown>): string {
   const rows = typeof result.rows === "number" ? result.rows : null;
   const symbols = typeof result.symbols === "number" ? result.symbols : null;
   const failed = Array.isArray(result.failed_symbols) ? result.failed_symbols.length : null;
-  const source = typeof result.source_provider === "string" ? result.source_provider : "";
+  const source = typeof result.upstream_provider === "string" ? result.upstream_provider : "";
   const sourceLabels: Record<string, string> = {
     sina: "新浪",
     tencent: "腾讯",
