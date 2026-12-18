@@ -15,14 +15,15 @@ from stock_db.models import (
 from stock_db.repositories.base import BaseRepository
 
 
-class ResearchDataSnapshotRepository(BaseRepository[ResearchDataSnapshot]):
+class ResearchDataSnapshotRepository:
     """Append-only access to immutable research data snapshots.
 
     There are deliberately no update or delete methods on this repository.
     A changed source bar produces a new content hash and therefore a new row.
     """
 
-    model = ResearchDataSnapshot
+    def __init__(self, session) -> None:
+        self.session = session
 
     def by_sha256(self, snapshot_sha256: str) -> ResearchDataSnapshot | None:
         return self.session.scalar(
