@@ -24,6 +24,8 @@
 - 行业轮动和事件驱动方案在真实数据源接入前不可用。
 - 仅按当前证券名称过滤 ST，不足以建立历史可投资股票池。
 - 量化分是排序分，不是未来收益或胜率。
+- 策略定义已增加 validation_status / validation_report_json；只有 enabled 且 validation_status=passed 的策略可参与推荐。历史策略迁移后默认 disabled；没有已晋级战法命中时不生成推荐榜单。
+- Walk-forward 报告结构校验和晋级状态持久化已实现，但 walk-forward 执行结果自动写回策略注册表的端到端编排尚未接通；当前不应把任何策略视为已完成真实晋级。
 
 ## 3. 回测
 
@@ -37,8 +39,8 @@
 - 756 根默认最低日线门槛。
 
 当前未实现：
-- walk-forward 多折；
-- 最终 holdout 封存和盲测；
+- Walk-forward + sealed holdout 验证内核已实现至少 3 折滚动切分、样本外指标/成本校验和参数试验次数记录；
+- 尚未接入真实 BacktestService/API 执行、报告持久化和策略自动晋级；holdout 的业务级盲测闭环未完成；
 - 多股票组合资金分配和组合级滑点；
 - 参数寻优、训练样本内校准；
 - PIT 股票池、ST、行业和市值快照；
@@ -57,13 +59,13 @@
 - 当前无真实账户生产验收，不得把 live API 的存在理解成已具备可用实盘接入。
 - 实盘必须保留人工确认、灰度配置、策略白名单和 Kill Switch。
 - RiskService 当前读取仿真账户现金/持仓估算部分风险指标，不是券商真实账户快照；实盘日委托计数也复用 paper_orders。
-- REQUIRE_MANUAL_ACK 配置目前没有接入 RiskService / LiveTradingService；manual_ack 只对部分具体复核规则生效，不是每笔实盘订单的全局强制门。
-- 仿真撮合仅拒绝少于 100 股的买单，没有强制 100 股整数倍；回测会向下取整至 100 股整数倍，两者规则不一致。
+- REQUIRE_MANUAL_ACK 已接入 RiskService 的 live channel 全局门禁；未确认时返回 manual_ack_required，仍需在本地完成 API→RiskService→LiveTradingService→Broker 服务级回归。
+- 仿真撮合买入已强制 100 股整数倍，卖出零股仍允许；与回测整手规则保持一致。
 
 ## 5. LLM
 
 - OpenAI-compatible 解释器支持单 endpoint 配置。
-- LLM 在代码中允许对 total score 做最多 ±4 的调整；Mock adjustment 固定为 0。
+- LLM adjustment 仅保留为审计诊断字段，不参与 total_score、推荐等级或排序。
 - 模型失败会回退到 Mock explanation。
 - LLM 不直接下单，也不替代风险引擎。
 - 若未来要求“模型只解释、不改排序”，需修改 recommendation.py 的总分公式和对应测试。
@@ -78,9 +80,9 @@
 
 ## 7. 后续开发优先顺序建议
 
-1. 历史执行元数据来源与覆盖率审计；
+1. 将 Walk-forward + sealed holdout 接入 BacktestService、API、报告持久化及策略自动晋级闭环；
 2. point-in-time 股票池、ST、行业和市值数据；
-3. walk-forward 和封存 holdout；
+3. 历史执行元数据来源与覆盖率审计；
 4. 策略参数真正驱动 evaluator；
 5. 事件/资金流/财务证据入库并追踪发布时间；
 6. 多标的组合回测和容量建模；
