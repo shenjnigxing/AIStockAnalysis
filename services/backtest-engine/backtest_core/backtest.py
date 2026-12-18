@@ -78,8 +78,11 @@ def _snapshot_bar_rows(bars: list) -> tuple[list[dict], int]:
     return rows, missing_ingestion_timestamp_count
 
 
-def _bars_from_snapshot(snapshot_json: str) -> list:
-    """Materialise the bars from the persisted snapshot, not mutable daily_bars."""
+def _bars_from_snapshot(snapshot_json: str, expected_sha256: str) -> list:
+    """Verify and materialise the persisted snapshot, never mutable daily_bars."""
+    actual_sha256 = sha256(snapshot_json.encode("utf-8")).hexdigest()
+    if actual_sha256 != expected_sha256:
+        raise ConflictError("研究数据快照哈希校验失败，拒绝运行回测。")
     payload = json.loads(snapshot_json)
     return [
         SimpleNamespace(
@@ -161,7 +164,7 @@ class BacktestService:
         )
         # Replay from the immutable serialised snapshot, so later upserts to
         # daily_bars cannot change the inputs used by this run.
-        bars = _bars_from_snapshot(snapshot.bars_json)
+        bars = _bars_from_snapshot(snapshot.bars_json, snapshot.snapshot_sha256)
 
         job = BacktestJob(
             name=name,
@@ -388,6 +391,12 @@ class BacktestService:
                 "adjustment_bases": sorted({row["adjustment_basis"] for row in snapshot_rows}),
                 "missing_ingestion_timestamp_count": snapshot.missing_ingestion_timestamp_count,
                 "ingestion_provenance_complete": snapshot.missing_ingestion_timestamp_count == 0,
+                "provenance_complete": (
+                    snapshot.missing_ingestion_timestamp_count == 0
+                    and "unknown" not in {row["adjustment_basis"] for row in snapshot_rows}
+                    and "unknown" not in {row["source_provider"] for row in snapshot_rows}
+                    and "unknown" not in {row["upstream_provider"] for row in snapshot_rows}
+                ),
                 "code_commit_sha": settings.build_commit_sha,
                 "strategy_version": STRATEGY_VERSION,
                 "cost_model_version": COST_MODEL_VERSION,
