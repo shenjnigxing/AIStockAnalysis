@@ -5,6 +5,10 @@ from recommendation_core.data_quality import average_daily_range_pct, daily_hist
 from recommendation_core.profiles import (
     LOW_VOL_MAX_DAILY_RANGE_10D_PCT,
     LOW_VOL_MIN_AVERAGE_AMOUNT_20D,
+    PROFILE_MIN_CANDIDATES,
+    PROFILE_MIN_QUALIFIED_SCORE,
+    _profile_minimum_candidate_issue,
+    _profile_score_issue,
     PROFILE_CORE_HITS,
     PROFILE_SPECS,
     UNAVAILABLE_PROFILES,
@@ -226,3 +230,13 @@ def test_confirmed_low_volume_pullback_passes_hard_gate():
     assert _profile_gate_issue(
         "trend_pullback", {"low_volume_pullback"}, features, 2.0, 30_000_000,
     ) is None
+
+
+def test_profile_requires_minimum_score_and_minimum_qualified_candidates():
+    assert PROFILE_MIN_QUALIFIED_SCORE == 60.0
+    assert PROFILE_MIN_CANDIDATES == 2
+    assert _profile_score_issue(60.0) is None
+    assert _profile_score_issue(59.99) == "综合评分低于60分准入线"
+    assert _profile_score_issue(float("nan")) == "综合评分低于60分准入线"
+    assert _profile_minimum_candidate_issue(2) is None
+    assert _profile_minimum_candidate_issue(1) == "合格标的仅1只，少于最低要求2只，暂不生成推荐"
