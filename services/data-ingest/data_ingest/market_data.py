@@ -718,3 +718,130 @@ class AkshareMarketDataAdapter:
                 f"{upstream} 实时行情快照中没有找到请求的证券：{sorted(wanted)}。"
             )
         return quotes
+
+    def fetch_market_overview(self) -> dict[str, Any]:
+        """Fetch a source-labelled snapshot for the home-page market overview."""
+        captured_at = utcnow().isoformat()
+        empty = {
+            "available": False, "items": [], "source": "",
+            "captured_at": captured_at, "notice": "当前行情数据暂不可用。",
+        }
+        result: dict[str, Any] = {
+            "captured_at": captured_at,
+            "provider": self.provider_name,
+            "ashares": {
+                "available": False, "total": 0, "up": 0, "down": 0,
+                "flat": 0, "amount": None, "source": "",
+                "captured_at": captured_at,
+                "notice": "当前为模拟行情模式，不展示虚构的全市场涨跌家数。",
+            },
+            "global_indices": dict(empty),
+            "precious_metals": dict(empty),
+        }
+        if self.mock_enabled:
+            return result
+        if self._ak is None:
+            message = self._missing_dependency_message()
+            for key in ("ashares", "global_indices", "precious_metals"):
+                result[key]["notice"] = message
+            return result
+
+        # A-share breadth: use the complete Eastmoney spot snapshot, not the
+        # small subset of symbols stored in the user's watchlist.
+        try:
+            frame = _spot_eastmoney(self._ak)
+            if frame is None or frame.empty:
+                raise RuntimeError("A股全市场快照为空")
+            columns = list(frame.columns)
+            change_col = self._column_or_raise(columns, SPOT_COLUMNS, "change_pct", "eastmoney")
+            amount_col = _find_column(columns, SPOT_COLUMNS, "amount")
+            changes = [_to_float(value) for value in frame[change_col].tolist()]
+            result["ashares"] = {
+                "available": True,
+                "total": len(changes),
+                "up": sum(value > 0 for value in changes),
+                "down": sum(value < 0 for value in changes),
+                "flat": sum(value == 0 for value in changes),
+                "amount": sum(_to_float(value) for value in frame[amount_col].tolist()) if amount_col else None,
+                "source": "东方财富全市场快照",
+                "captured_at": captured_at,
+                "notice": "按最新涨跌幅统计；停牌或缺少有效涨跌幅的证券以数据源返回为准。",
+            }
+        except Exception as exc:
+            result["ashares"]["notice"] = f"A股全市场涨跌统计获取失败：{type(exc).__name__}: {exc}"
+
+        # Global benchmark indices. Filter a compact, familiar set from the
+        # provider's global-index universe; do not expose raw provider codes.
+        try:
+            fn, endpoint = _resolve(self._ak, "index_global_spot_em")
+            if fn is None:
+                raise RuntimeError("AkShare 未提供全球指数实时行情接口")
+            frame = fn()
+            if frame is None or frame.empty:
+                raise RuntimeError("全球指数快照为空")
+            name_col = next((name for name in ("名称", "name") if name in frame.columns), None)
+            price_col = next((name for name in ("最新价", "最新", "price") if name in frame.columns), None)
+            change_col = next((name for name in ("涨跌幅", "change_pct") if name in frame.columns), None)
+            time_col = next((name for name in ("最新行情时间", "行情时间", "time") if name in frame.columns), None)
+            if not name_col or not price_col or not change_col:
+                raise RuntimeError("全球指数返回字段不完整")
+            benchmarks = [
+                ("标普500", ("标普500", "S&P 500", "SPX")),
+                ("纳斯达克", ("纳斯达克", "NASDAQ", "纳指")),
+                ("道琼斯", ("道琼斯", "DOW JONES", "道指")),
+                ("日经225", ("日经225", "日经平均")),
+                ("恒生指数", ("恒生指数", "恒生")),
+            ]
+            items = []
+            for label, aliases in benchmarks:
+                matched = frame[frame[name_col].astype(str).str.contains("|".join(aliases), case=False, regex=True)]
+                if matched.empty:
+                    continue
+                row = matched.iloc[0]
+                items.append({
+                    "name": label, "price": _to_float(row[price_col]),
+                    "change_pct": _to_float(row[change_col]),
+                    "time": str(row[time_col]) if time_col else "",
+                })
+            result["global_indices"] = {
+                "available": bool(items), "items": items, "source": endpoint or "全球指数行情",
+                "captured_at": captured_at,
+                "notice": "" if items else "全球指数接口已响应，但未匹配到主要指数。",
+            }
+        except Exception as exc:
+            result["global_indices"]["notice"] = f"全球指数获取失败：{type(exc).__name__}: {exc}"
+
+        # Precious metals use named COMEX futures quotes. Contract symbols
+        # remain hidden; the UI receives readable instrument names and units.
+        try:
+            fn, endpoint = _resolve(self._ak, "futures_global_spot_em")
+            if fn is None:
+                raise RuntimeError("AkShare 未提供国际期货实时行情接口")
+            frame = fn()
+            if frame is None or frame.empty:
+                raise RuntimeError("国际期货快照为空")
+            name_col = next((name for name in ("名称", "name") if name in frame.columns), None)
+            price_col = next((name for name in ("最新价", "price") if name in frame.columns), None)
+            change_col = next((name for name in ("涨跌幅", "change_pct") if name in frame.columns), None)
+            if not name_col or not price_col or not change_col:
+                raise RuntimeError("贵金属行情返回字段不完整")
+            items = []
+            for label, pattern in (("黄金（COMEX）", "黄金|GOLD"), ("白银（COMEX）", "白银|SILVER")):
+                matched = frame[frame[name_col].astype(str).str.contains(pattern, case=False, regex=True)]
+                if matched.empty:
+                    continue
+                row = matched.iloc[0]
+                items.append({
+                    "name": label, "price": _to_float(row[price_col]),
+                    "change_pct": _to_float(row[change_col]),
+                })
+            result["precious_metals"] = {
+                "available": bool(items), "items": items, "source": endpoint or "国际期货行情",
+                "captured_at": captured_at,
+                "notice": "" if items else "国际期货接口已响应，但未匹配到黄金或白银合约。",
+            }
+        except Exception as exc:
+            result["precious_metals"]["notice"] = f"贵金属行情获取失败：{type(exc).__name__}: {exc}"
+
+        return result
+
