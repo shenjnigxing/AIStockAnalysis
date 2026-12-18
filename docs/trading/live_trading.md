@@ -88,9 +88,9 @@ LiveTradingService.place()：
 
 ## 6. 人工确认配置的实际行为
 
-OrderRequest.manual_ack 当前默认 false。RiskService 只在具体规则触发时加入人工复核，例如推荐等级低于最低等级、达到日委托计数限制；它没有在每次实盘下单时无条件要求 manual_ack=true。
+OrderRequest.manual_ack 默认 false。当前已将 Settings.REQUIRE_MANUAL_ACK 接入 RiskService：配置开启时，每笔 channel=live 的订单只要 manual_ack=false，就加入 manual_ack_required 人工复核规则；LiveTradingService.place() 对 manual_review_required 订单保持 previewed，不调用 broker.place_order。仿真 channel=paper 不受该全局门影响。
 
-Settings 中虽然存在 REQUIRE_MANUAL_ACK=true，但当前 RiskService 和 LiveTradingService 并未读取该配置。不能据此宣称每笔实盘订单都由该环境变量强制确认。该项应列为待修复安全缺口；在修复并补充 API 与服务级测试前，不应将真实券商接入视为可用。
+该规则仍不能替代真实券商接入前的端到端安全验证；当前默认 MockBroker，EastMoneyAdapter 仍未就绪。新增测试覆盖全局门函数的 live/paper/配置关闭分支，完整 API→RiskService→LiveTradingService→Broker 服务链测试仍需在本地测试环境执行。
 
 此外，当前风控使用仿真账户资产/持仓作为部分估算输入，实盘资产同步尚未完整注入风险计算。
 
