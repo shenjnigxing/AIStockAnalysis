@@ -49,7 +49,19 @@ AkShare 函数名可能随版本变化，_resolve() 支持函数别名。字段�
 
 缺失值表示“无法证明”，不是“未停牌”或“没有涨跌停限制”。
 
-## 4. 来源追踪字段
+## 4. Point-in-time 证券快照
+
+表：security_pit_snapshots（迁移版本 14），按 symbol + trade_date 唯一保存历史证券状态：
+- ST 状态：is_st；
+- 行业分类：industry_standard / industry_code / industry_name；
+- 总市值与流通市值：total_market_cap / float_market_cap；
+- 时点证据：source_as_of_date 必须等于 trade_date，并记录 source_provider / upstream_provider / ingested_at。
+
+PIT Repository 只允许追加；相同内容重试幂等，已存在日期快照若字段冲突则拒绝覆盖。PITUniverseService.coverage() 逐标的检查快照和必填字段，缺失时返回 status=insufficient；不允许从当前 StockMaster 名称、行业或市值回填历史。
+
+当前只有表结构、追加式 Repository、覆盖率服务和 GET /api/data/pit-coverage?trade_date=YYYY-MM-DD&symbols=000001,600000 查询接口；历史 ST/行业/市值数据源及同步任务尚未接入，因此不能宣称历史 PIT 覆盖已建立。
+
+## 5. 来源追踪字段
 
 - source_provider：系统选择的适配器，例如 akshare 或 mock。
 - upstream_provider：实际成功的上游，例如 sina、tencent 或 eastmoney。
@@ -59,7 +71,7 @@ AkShare 函数名可能随版本变化，_resolve() 支持函数别名。字段�
 
 不同 provider 的日线、实时行情查询必须按 active provider 筛选，避免同一分析里混合模拟和真实行情。
 
-## 5. 同步任务机制
+## 6. 同步任务机制
 
 DataSyncService._run_job() 会：
 1. 创建 SyncJob，状态 running；
@@ -79,7 +91,7 @@ DataSyncService._run_job() 会：
 
 未提供 symbols 时使用已入库 active_symbols；主数据为空则报错，不使用硬编码股票列表替代。
 
-## 6. 日线同步 fail-closed 规则
+## 7. 日线同步 fail-closed 规则
 
 每个 symbol 单独处理：
 1. 根据 checkpoint 续拉；无 checkpoint 时默认从 end_date 往前 7 个自然日。
@@ -94,7 +106,7 @@ DataSyncService._run_job() 会：
 
 质量问题类型包括 invalid_trade_date、invalid_ohlc、daily_sync_empty、daily_sync_batch_rejected、daily_sync_duplicate_dates、daily_sync_history_gap、execution_constraints_unknown。
 
-## 7. 停牌和涨跌停数据缺口
+## 8. 停牌和涨跌停数据缺口
 
 OHLC 有效但停牌或涨跌停元数据不完整时：
 - OHLC 仍可保存；
@@ -104,7 +116,7 @@ OHLC 有效但停牌或涨跌停元数据不完整时：
 
 当前 AkShare 常规日线接口不保证完整提供全历史停牌状态、涨跌停价格和规则版本。禁止从股票代码或当前板块规则推断历史规则，也不能用固定 10%/20% 自行填补。
 
-## 8. 推荐输入质量检查
+## 9. 推荐输入质量检查
 
 services/recommendation-engine/recommendation_core/data_quality.py：
 - quote_quality_issue：价格必须是正有限值，必须有 quote_time；连续竞价时最大行情年龄 30 分钟，非连续竞价时最大年龄 72 小时；未来超过 5 分钟的时间戳拒绝。
@@ -113,7 +125,7 @@ services/recommendation-engine/recommendation_core/data_quality.py：
 
 这些阈值是系统质量门槛，不应误读为交易所定义。
 
-## 9. API 与运行入口
+## 10. API 与运行入口
 
 | API | 作用 |
 |---|---|
@@ -126,12 +138,13 @@ services/recommendation-engine/recommendation_core/data_quality.py：
 | GET /api/data/jobs/{job_id} | 任务详情 |
 | POST /api/data/jobs/{job_id}/retry | 重试任务 |
 | GET /api/data/quality/issues | 数据质量问题 |
+| GET /api/data/pit-coverage | 按交易日检查历史 ST/行业/市值快照覆盖率 |
 | GET /api/market/overview | 市场概览 |
 | GET /api/market/{symbol}/chart | 个股图表行情 |
 
 Windows 启动时使用 infra/scripts/start_api.ps1，避免 reload 子进程使用错误 Python 解释器。
 
-## 10. 扩展新数据源
+## 11. 扩展新数据源
 
 新上游接入步骤：
 1. 在 market_data.py 增加 fetch wrapper；
