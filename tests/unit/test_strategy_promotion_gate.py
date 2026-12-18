@@ -151,3 +151,13 @@ def test_validation_report_rejects_overlapping_folds_and_trial_count_mismatch():
     report = _valid_report()
     report["parameter_search_trials"] = 99
     assert "试验总数" in validation_report_issue(report)
+
+
+def test_validation_report_rejects_invalid_metric_ranges_and_negative_costs():
+    report = _valid_report()
+    report["folds"][0]["metrics"]["win_rate"] = 1.2
+    assert "胜率" in validation_report_issue(report)
+
+    report = _valid_report()
+    report["final_holdout"]["metrics"]["cost_assumptions"]["slippage"] = -0.001
+    assert "不能为负数" in validation_report_issue(report)
