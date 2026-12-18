@@ -92,6 +92,20 @@ function pathFor(values: Array<number | null>, x: (i: number) => number, y: (v: 
 function fmt(value: number | null | undefined, digits = 2): string {
   return value === null || value === undefined || !Number.isFinite(value) ? "--" : value.toFixed(digits);
 }
+function sourceLabel(source?: string): string {
+  if (!source) return "行情数据源";
+  const labels: Record<string, string> = {
+    akshare: "AkShare 行情聚合",
+    mock: "模拟数据（仅演示）",
+    eastmoney: "东方财富",
+    sina: "新浪",
+    tencent: "腾讯",
+    "stock_zh_a_hist_em": "东方财富复权行情",
+    "stock_zh_a_hist_sina": "新浪复权行情",
+    "stock_zh_a_hist_tx": "腾讯复权行情"
+  };
+  return labels[source] || source.replaceAll("_", " ");
+}
 
 export function StockChart({ symbol }: { symbol: string }) {
   const [period, setPeriod] = useState<Period>("day");
@@ -252,7 +266,7 @@ export function StockChart({ symbol }: { symbol: string }) {
   return (
     <section className="card stockChartCard stockTerminal">
       <div className="stockChartHeading">
-        <div><h2>专业行情终端</h2><p>行情源：{payload?.provider || "数据源读取中"} · {payload?.adjust === "qfq" ? "前复权" : "不复权"}</p></div>
+        <div><h2>专业行情终端</h2><p>行情源：{sourceLabel(payload?.provider)} · {payload?.adjust === "qfq" ? "前复权" : "不复权"}</p></div>
         <span>{payload?.count ?? 0} 根K线</span>
       </div>
       <div className="stockTerminalToolbar">
@@ -316,7 +330,7 @@ export function StockChart({ symbol }: { symbol: string }) {
           {showRSI && <span>RSI({config.rsiPeriod}) <b>{fmt(selectedIndicators?.rsi)}</b></span>}
           {showKDJ && <span>KDJ({config.kdjPeriod}) K <b>{fmt(selectedIndicators?.k)}</b> D <b>{fmt(selectedIndicators?.d)}</b> J <b>{fmt(selectedIndicators?.j)}</b></span>}
         </div>
-        <p className="stockChartFootnote">{period === "intraday" || period === "five_day" ? "分钟图按本地已保存分钟线展示；前复权切换仅适用于日K/月K。" : adjust === "qfq" ? "前复权K线由上游 AkShare 复权接口实时获取，失败时明确报错，不回退成不复权数据。" : "不复权K线读取本地原始日线；月K由日线聚合。技术指标基于当前周期数据计算。"} {latest ? `最新收盘 ${latest.close.toFixed(2)}。` : ""}</p>
+        <p className="stockChartFootnote">{period === "intraday" || period === "five_day" ? "分钟图合并上游与本地已保存分钟线；前复权切换仅适用于日K/月K。" : adjust === "qfq" ? "前复权K线由上游 AkShare 复权接口实时获取，失败时明确报错，不回退成不复权数据。" : "不复权K线读取本地原始日线；月K由日线聚合。技术指标基于当前周期数据计算。"} {latest ? `最新收盘 ${latest.close.toFixed(2)}。` : ""}</p>
       </>}
     </section>
   );
