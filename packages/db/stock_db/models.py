@@ -57,7 +57,10 @@ class EventFeed(Base):
     event_type: Mapped[str] = mapped_column(String(32), index=True, default="announcement")
     title: Mapped[str] = mapped_column(String(256), default="")
     detail: Mapped[str] = mapped_column(Text, default="")
+    published_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     source_provider: Mapped[str] = mapped_column(String(32), default="unknown", server_default="unknown", nullable=False)
+    upstream_provider: Mapped[str] = mapped_column(String(32), default="unknown", server_default="unknown", nullable=False)
+    source_url: Mapped[str] = mapped_column(String(1024), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
