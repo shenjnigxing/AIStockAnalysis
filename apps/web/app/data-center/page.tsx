@@ -34,6 +34,7 @@ function jobTypeLabel(value: string): string {
 function statusLabel(value: string): string {
   const labels: Record<string, string> = {
     completed: "已完成",
+    partial: "部分成功",
     failed: "失败",
     running: "进行中",
     queued: "排队中",
