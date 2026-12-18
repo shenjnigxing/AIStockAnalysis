@@ -109,7 +109,7 @@ Two terminals are required. On Windows, use the repository launcher for the API:
 
 `powershell
 # terminal 1 - from the repository root
-pwsh -ExecutionPolicy Bypass -File .\\infra\\scripts\\start_api.ps1
+powershell -ExecutionPolicy Bypass -File .\\infra\\scripts\\start_api.ps1
 
 # terminal 2
 cd apps/web
@@ -138,7 +138,7 @@ cd apps/web && npm run dev
 To use a specific Python executable on Windows, pass it explicitly:
 
 `powershell
-pwsh -ExecutionPolicy Bypass -File .\\infra\\scripts\\start_api.ps1 -Python .\\apps\\api\\.venv\\Scripts\\python.exe
+powershell -ExecutionPolicy Bypass -File .\\infra\\scripts\\start_api.ps1 -Python .\\apps\\api\\.venv\\Scripts\\python.exe
 `
 
 ### 4. First run
