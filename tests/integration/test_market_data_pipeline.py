@@ -19,10 +19,18 @@ from sqlalchemy.pool import StaticPool
 
 from app.api.deps import get_uow
 from app.api.routes.data import router as data_router
+from app.api.routes.recommendation import router as recommendation_router
 from data_ingest.data_sync import DataSyncService
 from research_core.pipeline import ResearchPipelineService
 from stock_db.base import Base
-from stock_db.models import DailyBar, MinuteBar, RealtimeQuote
+from stock_db.models import (
+    DailyBar,
+    MinuteBar,
+    RealtimeQuote,
+    RecommendationResult,
+    RecommendationRun,
+    StockMaster,
+)
 from stock_db.repositories.unit_of_work import UnitOfWork
 
 
@@ -95,6 +103,7 @@ def api_client(monkeypatch: pytest.MonkeyPatch):
     )
     app = FastAPI()
     app.include_router(data_router, prefix="/api/data")
+    app.include_router(recommendation_router, prefix="/api/recommendation")
     app.dependency_overrides[get_uow] = override_uow
 
     with TestClient(app) as client:
@@ -209,3 +218,48 @@ def test_research_pipeline_accepts_partial_daily_sync(api_client, monkeypatch) -
         assert metrics["rows"] == 33
         assert metrics["failed_symbols"] == ["000001"]
         assert metrics["upstream"] == "sina"
+
+
+
+def test_recommendation_api_includes_stock_name_and_explanation_fields(api_client) -> None:
+    client, session_factory = api_client
+    with session_factory() as session:
+        run = RecommendationRun(status="completed", market_state="neutral")
+        session.add(run)
+        session.flush()
+        session.add(StockMaster(
+            symbol="600519",
+            name="贵州茅台",
+            market="sh",
+            is_active=True,
+        ))
+        session.add(RecommendationResult(
+            recommendation_run_id=run.id,
+            symbol="600519",
+            final_rank=1,
+            recommendation_level="A",
+            total_score=86.5,
+            quant_score=88.5,
+            risk_score=2.0,
+            llm_score_adjustment=0.0,
+            hit_strategies='["momentum"]',
+            reasons='["趋势结构保持完整", "多策略信号共振"]',
+            llm_explanation="趋势与量价结构相互验证。",
+            counter_arguments='["注意短期波动"]',
+            risk_tags='["high_volatility"]',
+            action_suggestion="execute_with_caution",
+            confidence_level=0.82,
+        ))
+        session.commit()
+
+    response = client.get("/api/recommendation/top?limit=20")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["count"] == 1
+    item = payload["items"][0]
+    assert item["symbol"] == "600519"
+    assert item["name"] == "贵州茅台"
+    assert item["reasons"] == ["趋势结构保持完整", "多策略信号共振"]
+    assert item["llm_explanation"] == "趋势与量价结构相互验证。"
+    assert item["counter_arguments"] == ["注意短期波动"]
+    assert item["risk_tags"] == ["high_volatility"]
