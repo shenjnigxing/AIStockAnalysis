@@ -30,7 +30,6 @@ function riskTagLabel(tag: string): string {
     indicator_lag: "技术指标具有滞后性，不能单独作为买入依据",
     liquidity_conflict: "该战法与当前标的流动性条件不匹配",
     market_state_conflict: "当前市场状态与该战法适配度较低",
-    low_turnover: "当前成交额偏低，买卖可能不够顺畅",
     late_trend_risk: "趋势已运行一段时间，追高后回撤风险增加",
     high_daily_range: "日内振幅偏高，价格波动较大",
     low_turnover: "成交额偏低，买卖可能不够顺畅",

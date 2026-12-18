@@ -7,6 +7,7 @@ reported as unavailable rather than receiving synthetic scores.
 """
 from __future__ import annotations
 
+import math
 from statistics import mean
 from typing import Any
 
@@ -44,7 +45,7 @@ def _average_amount(bars: list[object], period: int = 20) -> float | None:
             amount = float(value)
         except (TypeError, ValueError):
             continue
-        if amount > 0:
+        if math.isfinite(amount) and amount > 0:
             amounts.append(amount)
     if len(amounts) < period:
         return None
