@@ -10,8 +10,35 @@ from stock_db.models import (
     BacktestJob,
     BacktestReport,
     BacktestTrade,
+    ResearchDataSnapshot,
 )
 from stock_db.repositories.base import BaseRepository
+
+
+class ResearchDataSnapshotRepository(BaseRepository[ResearchDataSnapshot]):
+    """Append-only access to immutable research data snapshots.
+
+    There are deliberately no update or delete methods on this repository.
+    A changed source bar produces a new content hash and therefore a new row.
+    """
+
+    model = ResearchDataSnapshot
+
+    def by_sha256(self, snapshot_sha256: str) -> ResearchDataSnapshot | None:
+        return self.session.scalar(
+            select(ResearchDataSnapshot).where(
+                ResearchDataSnapshot.snapshot_sha256 == snapshot_sha256
+            )
+        )
+
+    def create_if_absent(self, **values) -> tuple[ResearchDataSnapshot, bool]:
+        existing = self.by_sha256(str(values["snapshot_sha256"]))
+        if existing is not None:
+            return existing, False
+        snapshot = ResearchDataSnapshot(**values)
+        self.session.add(snapshot)
+        self.session.flush()
+        return snapshot, True
 
 
 class BacktestJobRepository(BaseRepository[BacktestJob]):
