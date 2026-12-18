@@ -61,8 +61,11 @@ class MarketStateSnapshotRepository:
         if not str(values.get("benchmark_symbol") or "").strip():
             raise ValueError("market-state snapshot requires benchmark_symbol")
         for field in ("source_as_of_at", "published_at"):
-            if not isinstance(values.get(field), datetime):
+            value = values.get(field)
+            if not isinstance(value, datetime):
                 raise ValueError(f"market-state snapshot requires {field}")
+            if value.tzinfo is not None:
+                raise ValueError(f"{field} must be naive UTC to match database timestamp convention")
         if values["source_as_of_at"] > values["published_at"]:
             raise ValueError("source_as_of_at cannot be later than published_at")
         if values.get("source_provider") in (None, "", "unknown"):
