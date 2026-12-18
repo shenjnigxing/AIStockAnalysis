@@ -19,7 +19,7 @@
 
 - 20 个规则属于启发式评分，不是统计训练得到的概率模型。
 - strategy_params 可保存版本，但 StrategyRegistry 当前计算公式不消费任意 params_json。
-- 通用策略目录包含 fund/event 类规则，但 profile 调用上下文没有注入完整资金流、龙虎榜、公告、回购或财务 PIT 证据。
+- 通用策略目录包含 fund/event 类规则，但 profile 调用上下文没有注入完整资金流、龙虎榜、公告、回购或财务 PIT 证据。EventFeed 已增加 published_at/upstream_provider/source_url，并提供按决策时点过滤的查询；真实事件源及历史回填未接入，相关策略仍不可晋级。
 - 科技趋势成长因行业分类与历史市值缺失而 unavailable。
 - 行业轮动和事件驱动方案在真实数据源接入前不可用。
 - 仅按当前证券名称过滤 ST，不足以建立历史可投资股票池。PIT 快照表和覆盖率查询已实现，但尚无真实历史 ST/行业/市值数据接入；当前覆盖不足时拒绝回测/筛选，禁止回填。
