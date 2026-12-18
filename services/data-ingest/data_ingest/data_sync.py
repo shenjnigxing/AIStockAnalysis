@@ -190,6 +190,8 @@ class DataSyncService:
                     "daily", self.adapter.provider_name
                 )
                 upstream_by_symbol[symbol] = upstream_provider
+                # Record when this process ingested the upstream response; legacy rows remain null.
+                ingested_at = utcnow()
                 rows = []
                 for row in fetched:
                     if not _validate_ohlc_row(row):
@@ -199,7 +201,14 @@ class DataSyncService:
                             detail=f"date={row['trade_date']}",
                         )
                         continue
-                    rows.append({**row, "source_provider": self.adapter.provider_name, "upstream_provider": upstream_provider})
+                    rows.append({
+                        **row,
+                        "source_provider": self.adapter.provider_name,
+                        "upstream_provider": upstream_provider,
+                        # The normal daily endpoints request adjust="" (raw/unadjusted).
+                        "adjustment_basis": "raw",
+                        "ingested_at": ingested_at,
+                    })
 
                 total_rows += self.uow.daily_bars.upsert(rows)
                 checkpoint.checkpoint_value = end.isoformat()
