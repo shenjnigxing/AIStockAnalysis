@@ -168,6 +168,79 @@ def test_backtest_refuses_to_run_without_enough_history(uow: UnitOfWork) -> None
         BacktestService(uow).run({"symbol": "000001", "name": "too-short"})
 
 
+def test_backtest_fills_buy_at_next_session_open_and_records_signal(uow: UnitOfWork) -> None:
+    from backtest_core.backtest import BacktestService
+
+    start = date(2026, 1, 1)
+    for offset in range(24):
+        close = 10.0 + offset * 0.1 if offset <= 20 else 12.0
+        open_price = 30.0 if offset == 21 else close
+        uow.session.add(
+            DailyBar(
+                symbol="000002",
+                trade_date=start + timedelta(days=offset),
+                open=open_price,
+                high=max(open_price, close) + 0.2,
+                low=min(open_price, close) - 0.2,
+                close=close,
+                volume=1000,
+                amount=close * 1000,
+                source_provider="mock",
+            )
+        )
+    uow.commit()
+
+    job = BacktestService(uow).run({
+        "symbol": "000002",
+        "name": "next-open-fill",
+        "commission": 0,
+        "slippage": 0,
+        "position_limit": 0.3,
+    })
+    trades = BacktestService(uow).trades(job.id)
+    buy = next(trade for trade in trades if trade.side == "buy")
+
+    assert buy.trade_time.date() == start + timedelta(days=21)
+    assert buy.signal_date == start + timedelta(days=20)
+    assert buy.signal_price == pytest.approx(12.0)
+    assert buy.price == pytest.approx(30.0)
+
+
+def test_backtest_does_not_force_liquidate_or_fill_final_bar_signal(uow: UnitOfWork) -> None:
+    from backtest_core.backtest import BacktestService
+    from stock_common.json_utils import loads_json
+
+    start = date(2026, 1, 1)
+    for offset in range(21):
+        close = 10.0 + offset * 0.1
+        uow.session.add(
+            DailyBar(
+                symbol="000003",
+                trade_date=start + timedelta(days=offset),
+                open=close,
+                high=close + 0.2,
+                low=close - 0.2,
+                close=close,
+                volume=1000,
+                amount=close * 1000,
+                source_provider="mock",
+            )
+        )
+    uow.commit()
+
+    service = BacktestService(uow)
+    job = service.run({"symbol": "000003", "name": "final-signal-pending"})
+    trades = service.trades(job.id)
+    report = service.report(job.id)
+    assert report is not None
+    metrics = loads_json(report.metrics_json, default={})
+
+    assert trades == []
+    assert metrics["pending_orders_at_end"] == 1
+    assert metrics["ending_cash"] == pytest.approx(1_000_000)
+    assert metrics["ending_market_value"] == pytest.approx(0)
+
+
 def test_backtest_runs_on_persisted_provider_matched_bars(uow: UnitOfWork) -> None:
     from backtest_core.backtest import BacktestService
 
