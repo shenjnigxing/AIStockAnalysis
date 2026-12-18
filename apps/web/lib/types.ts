@@ -252,6 +252,7 @@ export type RecommendationProfilesResponse = {
   provider: string;
   screener_run_id: number | null;
   candidate_count: number;
+  excluded_data_quality_count?: number;
   profiles: RecommendationProfile[];
   notice: string;
 };
