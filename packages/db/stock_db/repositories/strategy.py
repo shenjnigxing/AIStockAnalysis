@@ -26,7 +26,11 @@ class StrategyDefinitionRepository(BaseRepository[StrategyDefinition]):
         )
 
     def enabled_keys(self) -> list[str]:
-        stmt = select(StrategyDefinition.strategy_key).where(StrategyDefinition.enabled.is_(True))
+        """Return only enabled strategies with a passed validation report."""
+        stmt = select(StrategyDefinition.strategy_key).where(
+            StrategyDefinition.enabled.is_(True),
+            StrategyDefinition.validation_status == "passed",
+        )
         return [str(key) for key in self.session.scalars(stmt).all()]
 
 
