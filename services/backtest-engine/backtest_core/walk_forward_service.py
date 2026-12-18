@@ -87,6 +87,17 @@ class WalkForwardBacktestService:
             )
 
         rows, missing_ingestion = _snapshot_bar_rows(mutable_bars)
+        if missing_ingestion:
+            raise ConflictError(
+                f"完整行情区间有 {missing_ingestion} 根日线缺少入库时间，无法证明点时来源。"
+            )
+        if any(
+            row["source_provider"] == "unknown"
+            or row["upstream_provider"] == "unknown"
+            or row["adjustment_basis"] != "raw"
+            for row in rows
+        ):
+            raise ConflictError("完整行情区间存在未知来源或非 Raw 价格口径，拒绝 Walk-forward。")
         snapshot_payload = {
             "normalization_version": NORMALIZATION_VERSION,
             "symbol": symbol,
@@ -146,6 +157,11 @@ class WalkForwardBacktestService:
                 if report is None:
                     raise ConflictError(f"训练回测任务 {job.id} 缺少持久化报告。")
                 metrics = loads_json(report.metrics_json, default={})
+                provenance = metrics.get("research_provenance") or {}
+                if provenance.get("provenance_complete") is not True:
+                    raise ConflictError(
+                        f"训练回测任务 {job.id} 的行情来源证明不完整，停止参数选择。"
+                    )
                 if metrics.get("execution_constraints_verified") is not True:
                     raise ConflictError(
                         f"训练回测任务 {job.id} 的执行限制证据不完整，停止参数选择。"
@@ -175,6 +191,11 @@ class WalkForwardBacktestService:
             if report is None:
                 raise ConflictError(f"样本外回测任务 {job.id} 缺少持久化报告。")
             metrics = loads_json(report.metrics_json, default={})
+            provenance = metrics.get("research_provenance") or {}
+            if provenance.get("provenance_complete") is not True:
+                raise ConflictError(
+                    f"样本外回测任务 {job.id} 的行情来源证明不完整，拒绝验证晋级。"
+                )
             metrics["backtest_job_id"] = job.id
             return metrics
 
