@@ -57,8 +57,8 @@ def stock_chart(
         adapter = AkshareMarketDataAdapter()
         upstream_error = ""
         live_bars: list[dict] = []
+        session_day = trading_day()
         if provider != "mock":
-            session_day = trading_day()
             if period == "intraday":
                 start_time = datetime.combine(session_day, datetime.min.time()).replace(hour=9, minute=0)
             else:
