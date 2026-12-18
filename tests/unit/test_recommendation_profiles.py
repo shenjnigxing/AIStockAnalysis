@@ -182,3 +182,47 @@ def test_pullback_profile_requires_core_signal_and_price_above_ma20():
     assert _profile_gate_issue(
         "trend_pullback", {"low_volume_pullback"}, {"price_vs_ma20_pct": -0.2}, 2.0, 30_000_000,
     ) == "现价低于20日均线，趋势支撑条件不成立"
+
+
+def test_five_day_decline_without_pullback_confirmation_is_not_labeled_as_pullback():
+    features = {
+        "price_vs_ma20_pct": 1.0,
+        "momentum_5d": -4.0,
+        "vol_ratio": 1.25,
+        "pullback_ma10_distance_pct": 1.0,
+        "change_pct": -1.0,
+    }
+    assert _profile_gate_issue(
+        "trend_pullback", {"low_volume_pullback"}, features, 2.0, 30_000_000,
+    ) == "回撤期间量能未收缩，不满足缩量回踩"
+
+
+def test_pullback_profile_rejects_volume_breakdown_and_requires_ma10_retest():
+    base = {
+        "price_vs_ma20_pct": 1.0,
+        "momentum_5d": -2.0,
+        "vol_ratio": 0.8,
+        "pullback_ma10_distance_pct": 1.5,
+        "change_pct": -1.0,
+    }
+    assert _profile_gate_issue(
+        "trend_pullback", {"low_volume_pullback"},
+        {**base, "change_pct": -3.5, "vol_ratio": 1.3}, 2.0, 30_000_000,
+    ) == "回撤期间量能未收缩，不满足缩量回踩"
+    assert _profile_gate_issue(
+        "trend_pullback", {"low_volume_pullback"},
+        {**base, "pullback_ma10_distance_pct": 4.0}, 2.0, 30_000_000,
+    ) == "价格未回到10日均线附近，回踩位置未确认"
+
+
+def test_confirmed_low_volume_pullback_passes_hard_gate():
+    features = {
+        "price_vs_ma20_pct": 1.0,
+        "momentum_5d": -2.0,
+        "vol_ratio": 0.8,
+        "pullback_ma10_distance_pct": 1.5,
+        "change_pct": -1.0,
+    }
+    assert _profile_gate_issue(
+        "trend_pullback", {"low_volume_pullback"}, features, 2.0, 30_000_000,
+    ) is None
