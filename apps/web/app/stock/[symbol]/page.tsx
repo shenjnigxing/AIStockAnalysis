@@ -65,6 +65,8 @@ export default async function StockDetailPage({ params }: { params: { symbol: st
         }
       />
 
+      <StockChart symbol={symbol} />
+
       <div className="card">
         <div className="recommendationConfig">
           <div>
