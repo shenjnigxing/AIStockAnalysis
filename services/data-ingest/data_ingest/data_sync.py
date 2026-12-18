@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from datetime import date, datetime, timedelta
 from typing import Any, Callable
 
@@ -25,13 +26,43 @@ MIN_HISTORY_DAYS = 21
 
 
 def _validate_ohlc_row(row: dict[str, Any]) -> bool:
-    if row["open"] < 0 or row["high"] < 0 or row["low"] < 0 or row["close"] < 0:
+    """Validate a complete positive OHLC candle and non-negative activity."""
+    try:
+        values = {
+            "open": float(row["open"]),
+            "high": float(row["high"]),
+            "low": float(row["low"]),
+            "close": float(row["close"]),
+            "volume": float(row.get("volume", 0) or 0),
+            "amount": float(row.get("amount", 0) or 0),
+        }
+    except (KeyError, TypeError, ValueError):
         return False
-    if row["high"] < row["low"]:
+    if not all(math.isfinite(value) for value in values.values()):
         return False
-    if row["close"] <= 0:
+    if min(values["open"], values["high"], values["low"], values["close"]) <= 0:
         return False
-    return True
+    if values["high"] < max(values["open"], values["close"]):
+        return False
+    if values["low"] > min(values["open"], values["close"]):
+        return False
+    if values["high"] < values["low"]:
+        return False
+    return values["volume"] >= 0 and values["amount"] >= 0
+
+
+def _coerce_trade_date(value: Any) -> date | None:
+    """Normalise supported date representations without guessing malformed values."""
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        try:
+            return date.fromisoformat(value[:10])
+        except ValueError:
+            return None
+    return None
 
 
 class DataSyncService:
@@ -180,29 +211,44 @@ class DataSyncService:
                     continue
 
                 if not fetched:
+                    failed.append(symbol)
                     self.uow.data_quality_issues.add(
                         issue_type="daily_sync_empty",
                         symbol=symbol,
-                        detail=f"range={start.isoformat()}..{end.isoformat()}",
+                        detail=f"range={start.isoformat()}..{end.isoformat()}; checkpoint_not_advanced=true",
                     )
+                    self.uow.commit()
+                    continue
 
                 upstream_provider = self.adapter.upstream_usage.get(
                     "daily", self.adapter.provider_name
                 )
                 upstream_by_symbol[symbol] = upstream_provider
-                # Record when this process ingested the upstream response; legacy rows remain null.
+                # This is local ingestion time, not the provider's historical publication time.
                 ingested_at = utcnow()
                 rows = []
+                invalid_count = 0
                 for row in fetched:
+                    trade_date = _coerce_trade_date(row.get("trade_date"))
+                    if trade_date is None or trade_date < start or trade_date > end:
+                        invalid_count += 1
+                        self.uow.data_quality_issues.add(
+                            issue_type="invalid_trade_date",
+                            symbol=symbol,
+                            detail=f"range={start.isoformat()}..{end.isoformat()}; value={row.get('trade_date')!r}",
+                        )
+                        continue
                     if not _validate_ohlc_row(row):
+                        invalid_count += 1
                         self.uow.data_quality_issues.add(
                             issue_type="invalid_ohlc",
                             symbol=symbol,
-                            detail=f"date={row['trade_date']}",
+                            detail=f"date={trade_date.isoformat()}",
                         )
                         continue
                     rows.append({
                         **row,
+                        "trade_date": trade_date,
                         "source_provider": self.adapter.provider_name,
                         "upstream_provider": upstream_provider,
                         # The normal daily endpoints request adjust="" (raw/unadjusted).
@@ -210,6 +256,43 @@ class DataSyncService:
                         "ingested_at": ingested_at,
                     })
 
+                # Reject the entire symbol batch when any row is malformed; do not
+                # persist a partial history or advance its resumable checkpoint.
+                if invalid_count or len(rows) != len(fetched):
+                    failed.append(symbol)
+                    self.uow.data_quality_issues.add(
+                        issue_type="daily_sync_batch_rejected",
+                        symbol=symbol,
+                        detail=f"invalid_rows={invalid_count}; fetched_rows={len(fetched)}; checkpoint_not_advanced=true",
+                    )
+                    self.uow.commit()
+                    continue
+
+                trade_dates = [row["trade_date"] for row in rows]
+                if len(set(trade_dates)) != len(trade_dates):
+                    failed.append(symbol)
+                    self.uow.data_quality_issues.add(
+                        issue_type="daily_sync_duplicate_dates",
+                        symbol=symbol,
+                        detail=f"range={start.isoformat()}..{end.isoformat()}; checkpoint_not_advanced=true",
+                    )
+                    self.uow.commit()
+                    continue
+
+                expected_open_dates = self.uow.trading_calendar.open_dates_between(start, end)
+                missing_dates = sorted(expected_open_dates - set(trade_dates))
+                if missing_dates:
+                    failed.append(symbol)
+                    missing_text = ",".join(item.isoformat() for item in missing_dates[:20])
+                    self.uow.data_quality_issues.add(
+                        issue_type="daily_sync_history_gap",
+                        symbol=symbol,
+                        detail=f"missing_open_dates={missing_text}; checkpoint_not_advanced=true",
+                    )
+                    self.uow.commit()
+                    continue
+
+                rows.sort(key=lambda item: item["trade_date"])
                 total_rows += self.uow.daily_bars.upsert(rows)
                 checkpoint.checkpoint_value = end.isoformat()
                 self.uow.commit()
