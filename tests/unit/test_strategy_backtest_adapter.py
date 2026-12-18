@@ -84,4 +84,23 @@ def test_strategy_adapter_rejects_unknown_strategy_key():
     evaluator = StrategyBacktestEvaluator()
     with pytest.raises(ValueError, match="未知策略"):
         evaluator.validate_strategy("not_a_real_strategy")
-\n\ndef test_strategy_parameter_override_changes_registered_signal_threshold():\n    evaluator = StrategyBacktestEvaluator()\n    bars = _bars()\n    default_signal = evaluator.evaluate("000001", "ma_bullish_align", bars, 24)\n    strict_signal = evaluator.evaluate(\n        "000001", "ma_bullish_align", bars, 24, parameters={"hit_threshold": 90.0}\n    )\n    assert strict_signal.score == default_signal.score\n    assert strict_signal.hit is False\n    assert default_signal.hit is True\n\n\ndef test_strategy_parameter_override_rejects_out_of_range_threshold():\n    evaluator = StrategyBacktestEvaluator()\n    with pytest.raises(ValueError, match="between 40 and 90"):\n        evaluator.evaluate(\n            "000001", "ma_bullish_align", _bars(), 24, parameters={"hit_threshold": 99.0}\n        )\n
+
+
+def test_strategy_parameter_override_changes_registered_signal_threshold():
+    evaluator = StrategyBacktestEvaluator()
+    bars = _bars()
+    default_signal = evaluator.evaluate("000001", "ma_bullish_align", bars, 24)
+    strict_signal = evaluator.evaluate(
+        "000001", "ma_bullish_align", bars, 24, parameters={"hit_threshold": 90.0}
+    )
+    assert strict_signal.score == default_signal.score
+    assert strict_signal.hit is False
+    assert default_signal.hit is True
+
+
+def test_strategy_parameter_override_rejects_out_of_range_threshold():
+    evaluator = StrategyBacktestEvaluator()
+    with pytest.raises(ValueError, match="between 40 and 90"):
+        evaluator.evaluate(
+            "000001", "ma_bullish_align", _bars(), 24, parameters={"hit_threshold": 99.0}
+        )
