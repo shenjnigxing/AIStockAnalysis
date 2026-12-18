@@ -11,6 +11,7 @@ from stock_common.clock import utcnow
 from stock_common.json_utils import dumps_json, loads_json
 from stock_db.models import StrategyDefinition, StrategyParamVersion, StrategyRun, StrategySignal
 from stock_db.repositories.unit_of_work import UnitOfWork
+from strategy_core.promotion import validation_report_issue
 from strategy_core.strategy_engine import StrategyRegistry
 
 
@@ -37,6 +38,8 @@ class StrategyService:
                     category=strategy.category,
                     version="1.0.0",
                     enabled=True,
+                    validation_status="disabled",
+                    validation_report_json="{}",
                     default_params="{}",
                     risk_level=strategy.risk_level,
                     description=f"{strategy.strategy_name} rule template",
@@ -57,6 +60,27 @@ class StrategyService:
         if row is None:
             return None
         row.enabled = enabled
+        self.uow.commit()
+        self.uow.refresh(row)
+        return row
+
+    def set_validation_status(
+        self, strategy_key: str, status: str, report: dict | None = None
+    ) -> StrategyDefinition | None:
+        """Persist validation evidence; only a complete passing report can promote."""
+        allowed = {"pending", "passed", "failed", "disabled"}
+        if status not in allowed:
+            raise ValueError(f"unsupported validation status: {status}")
+        evidence = report or {}
+        if status == "passed":
+            issue = validation_report_issue(evidence)
+            if issue:
+                raise ValueError(f"strategy promotion rejected: {issue}")
+        row = self.get_definition(strategy_key)
+        if row is None:
+            return None
+        row.validation_status = status
+        row.validation_report_json = dumps_json(evidence)
         self.uow.commit()
         self.uow.refresh(row)
         return row
