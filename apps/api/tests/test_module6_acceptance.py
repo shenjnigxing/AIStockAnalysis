@@ -94,22 +94,15 @@ def test_module6_live_gray_and_broker_capabilities() -> None:
 
 
 def test_module6_backtest_detail_and_runtime_readiness() -> None:
-    # Backtests must use persisted provider-matched history, never synthetic candles.
-    history_start = date.today() - timedelta(days=40)
-    with SessionLocal() as db:
-        for offset in range(25):
-            db.add(DailyBar(
-                symbol="000001",
-                trade_date=history_start + timedelta(days=offset),
-                open=10.0,
-                high=10.5,
-                low=9.5,
-                close=10.1 + offset * 0.01,
-                volume=1000,
-                amount=10100,
-                source_provider="mock",
-            ))
-        db.commit()
+    # Backtests require 756 raw daily bars; use the real sync path in mock mode.
+    history_end = date.today()
+    history_start = history_end - timedelta(days=1200)
+    history = client.post(
+        "/api/data/sync/daily",
+        json={"symbols": ["000001"], "start_date": history_start.isoformat(), "end_date": history_end.isoformat()},
+    )
+    assert history.status_code == 200
+    assert history.json()["result"]["rows"] >= 756
 
     bt = client.post("/api/backtest/run", json={"name": "phase6-detail", "symbol": "000001", "initial_cash": 200000})
     assert bt.status_code == 200
