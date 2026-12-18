@@ -275,8 +275,11 @@ class AkshareMarketDataAdapter:
     # upstream plumbing
     # ------------------------------------------------------------------
     def _missing_dependency_message(self) -> str:
+        detail = f"AkShare 导入异常：{self._import_error}。" if self._import_error else ""
         return (
-            "AkShare 未安装或不可用，无法获取真实行情。" + dependency_hint("akshare")
+            "AkShare 未安装或不可用，无法获取真实行情。"
+            + detail
+            + dependency_hint("akshare")
         )
 
     def _failure_message(self, kind: str, failures: list[str]) -> str:
