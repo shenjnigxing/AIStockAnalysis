@@ -14,7 +14,7 @@ function riskTagLabel(tag: string): string {
     short_term_overheat: "短期涨幅过快", high_ma_deviation: "偏离20日均线较远"
   };
   if (labels[tag]) return labels[tag];
-  const volatility = tag.match(/^volatility[_:](\\d+(?:\\.\\d+)?)$/);
+  const volatility = tag.match(/^volatility[_:](\d+(?:\.\d+)?)$/);
   if (volatility) return `波动率指标偏高（${volatility[1]}）`;
   return tag.replaceAll("_", " ");
 }
