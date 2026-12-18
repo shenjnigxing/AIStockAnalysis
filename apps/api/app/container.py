@@ -21,6 +21,7 @@ from recommendation_core.recommendation import RecommendationService
 from research_core.pipeline import ResearchPipelineService
 from risk_core.risk import RiskService
 from screener_core.screener import ScreenerService
+from strategy_core.backtest_adapter import StrategyBacktestEvaluator
 from stock_db.repositories.unit_of_work import UnitOfWork
 
 
@@ -37,7 +38,7 @@ def recommendation(uow: UnitOfWork) -> RecommendationService:
 
 
 def backtest(uow: UnitOfWork) -> BacktestService:
-    return BacktestService(uow)
+    return BacktestService(uow, entry_signal_provider=StrategyBacktestEvaluator())
 
 
 def paper(uow: UnitOfWork) -> PaperTradingService:
