@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import isfinite
+import re
 from typing import Any, Callable, Mapping, Sequence
 
 
@@ -120,6 +121,16 @@ def _validate_metrics(metrics: Mapping[str, Any], label: str) -> dict[str, Any]:
         value = metrics[key]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(float(value)):
             raise WalkForwardValidationError(f"{label} 指标 {key} 不是有限数值。")
+    if float(metrics["turnover"]) < 0 or float(metrics["pnl_ratio"]) < 0:
+        raise WalkForwardValidationError(f"{label} 换手率和盈亏比不能为负数。")
+    if not 0.0 <= float(metrics["win_rate"]) <= 1.0:
+        raise WalkForwardValidationError(f"{label} 胜率必须位于0到1之间。")
+    for key in REQUIRED_COST_FIELDS:
+        value = costs[key]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(float(value)) or float(value) < 0:
+            raise WalkForwardValidationError(f"{label} 成本假设 {key} 必须是有限非负数。")
+    if metrics.get("execution_constraints_verified") is not True:
+        raise WalkForwardValidationError(f"{label} 执行限制证据不完整，禁止作为有效样本外结果。")
     return dict(metrics)
 
 
@@ -130,6 +141,10 @@ def run_walk_forward_validation(
     select_parameters: Callable[[Sequence[Any], int], tuple[Mapping[str, Any], int]],
     evaluate: Callable[[Mapping[str, Any], Sequence[Any]], Mapping[str, Any]],
     promotion_check: Callable[[Sequence[Mapping[str, Any]], Mapping[str, Any]], bool],
+    source_snapshot_sha256: str,
+    code_commit_sha: str,
+    strategy_version: str,
+    cost_model_version: str,
 ) -> dict[str, Any]:
     """Run rolling OOS folds and one final holdout without exposing holdout to tuning.
 
@@ -137,6 +152,14 @@ def run_walk_forward_validation(
     development slice for final holdout parameters). The holdout is passed only
     to evaluate(), after parameter selection has completed.
     """
+    if not isinstance(source_snapshot_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", source_snapshot_sha256):
+        raise WalkForwardValidationError("必须提供已验证的 64 位行情快照 SHA-256。")
+    if not isinstance(code_commit_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", code_commit_sha):
+        raise WalkForwardValidationError("必须提供有效的 40 位代码提交 SHA。")
+    if not isinstance(strategy_version, str) or not strategy_version.strip():
+        raise WalkForwardValidationError("策略版本缺失。")
+    if not isinstance(cost_model_version, str) or not cost_model_version.strip():
+        raise WalkForwardValidationError("成本模型版本缺失。")
     windows, development_bars, holdout_bars = build_validation_windows(bars, config)
     fold_reports: list[dict[str, Any]] = []
     total_trials = 0
@@ -189,6 +212,12 @@ def run_walk_forward_validation(
             "metrics": holdout_metrics,
         },
         "parameter_search_trials": total_trials,
+        "provenance": {
+            "source_snapshot_sha256": source_snapshot_sha256,
+            "code_commit_sha": code_commit_sha,
+            "strategy_version": strategy_version,
+            "cost_model_version": cost_model_version,
+        },
         "multiple_testing_warning": (
             "参数搜索存在多重检验和过拟合风险；试验次数已记录，"
             "不能仅凭单次最优结果认定策略有效。"
