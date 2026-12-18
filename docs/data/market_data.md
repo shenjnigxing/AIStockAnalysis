@@ -54,7 +54,7 @@ AkShare 函数名可能随版本变化，_resolve() 支持函数别名。字段�
 表：security_pit_snapshots（迁移版本 14），按 symbol + trade_date 唯一保存历史证券状态：
 - ST 状态：is_st；
 - 行业分类：industry_standard / industry_code / industry_name；
-- 总市值与流通市值：total_market_cap / float_market_cap；
+- 总市值与流通市值：total_market_cap / float_market_cap，统一以人民币元（CNY）存储；
 - 时点证据：source_as_of_date 必须等于 trade_date，并记录 source_provider / upstream_provider / ingested_at。
 
 PIT Repository 只允许追加；相同内容重试幂等，已存在日期快照若字段冲突则拒绝覆盖。PITUniverseService.coverage() 逐标的检查快照和必填字段，缺失时返回 status=insufficient；不允许从当前 StockMaster 名称、行业或市值回填历史。
