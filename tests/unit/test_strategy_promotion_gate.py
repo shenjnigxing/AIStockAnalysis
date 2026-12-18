@@ -102,7 +102,11 @@ def test_strategy_definitions_start_disabled_and_can_only_be_promoted_with_valid
         assert all(item.validation_status == "disabled" for item in definitions)
 
         with pytest.raises(ValueError, match="至少3折"):
-            service.set_validation_status("platform_breakout", "passed", {"fold_count": 1})
+            service.set_validation_status(
+                "platform_breakout",
+                "passed",
+                {"validation_method": "expanding_window_walk_forward_with_sealed_holdout", "fold_count": 1},
+            )
 
         promoted = service.set_validation_status("platform_breakout", "passed", _valid_report())
         assert promoted is not None
