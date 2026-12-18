@@ -234,6 +234,9 @@ class RecommendationProfileService:
                 distance_ma20 = data["distance_ma20"]
                 daily_volatility = data["daily_volatility"]
                 closes = data["closes"]
+                # Exclude sharply overheated names instead of only lowering their rank.
+                if return_5d > 20.0 or return_20d > 45.0 or distance_ma20 > 20.0:
+                    continue
                 penalty, surge_notes = _surge_penalty(
                     return_5d, return_20d, distance_ma20, float(spec["surge_sensitivity"])
                 )
