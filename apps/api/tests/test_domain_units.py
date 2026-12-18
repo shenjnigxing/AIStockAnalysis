@@ -248,6 +248,32 @@ def test_market_impact_uses_trailing_liquidity_and_caps_participation() -> None:
     assert reason == "liquidity_history_unknown"
 
 
+def test_backtest_rejects_adjusted_or_unknown_price_basis(uow: UnitOfWork) -> None:
+    from backtest_core.backtest import BacktestService
+
+    start = date(2026, 2, 1)
+    for offset in range(21):
+        price = 10.0 + offset * 0.01
+        uow.session.add(
+            DailyBar(
+                symbol="000012",
+                trade_date=start + timedelta(days=offset),
+                open=price,
+                high=price + 0.1,
+                low=price - 0.1,
+                close=price,
+                volume=1000,
+                amount=100_000,
+                source_provider="mock",
+                adjustment_basis="qfq" if offset == 0 else "raw",
+            )
+        )
+    uow.commit()
+
+    with pytest.raises(ConflictError, match="仅接受明确标记为 raw"):
+        BacktestService(uow, min_bars=21).run({"symbol": "000012", "name": "adjusted-history"})
+
+
 def test_backtest_refuses_to_run_without_enough_history(uow: UnitOfWork) -> None:
     from backtest_core.backtest import BacktestService
 
@@ -273,6 +299,7 @@ def test_backtest_fills_buy_at_next_session_open_and_records_signal(uow: UnitOfW
                 volume=1000,
                 amount=10_000_000,
                 source_provider="mock",
+                adjustment_basis="raw",
                 is_suspended=False,
                 limit_up_price=100.0,
                 limit_down_price=0.01,
@@ -317,6 +344,7 @@ def test_backtest_does_not_force_liquidate_or_fill_final_bar_signal(uow: UnitOfW
                 volume=1000,
                 amount=close * 1000,
                 source_provider="mock",
+                adjustment_basis="raw",
             )
         )
     uow.commit()
@@ -434,6 +462,7 @@ def test_backtest_runs_on_persisted_provider_matched_bars(uow: UnitOfWork) -> No
                 volume=1000,
                 amount=10100,
                 source_provider="mock",
+                adjustment_basis="raw",
             )
         )
     uow.commit()
@@ -490,6 +519,7 @@ def test_backtest_allows_756_bars_and_marks_execution_limits_unverified(uow: Uni
                 volume=1000,
                 amount=100_000,
                 source_provider="mock",
+                adjustment_basis="raw",
             )
         )
     uow.commit()
