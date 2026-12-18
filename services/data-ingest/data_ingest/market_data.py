@@ -258,7 +258,7 @@ UPSTREAM_PRIORITY: dict[str, tuple[str, ...]] = {
     "master": ("eastmoney", "sina"),
     "realtime": ("eastmoney", "sina"),
     "daily": ("sina", "tencent", "eastmoney"),
-    "minute": ("sina", "eastmoney"),
+    "minute": ("eastmoney", "sina"),
 }
 
 
