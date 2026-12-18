@@ -478,7 +478,8 @@ def test_market_overview_includes_source_level_quality_summary(
             {"名称": "标普500", "最新价": 6000.0, "涨跌幅": 0.5}
         ]),
         futures_global_realtime_em=lambda: pd.DataFrame([
-            {"名称": "COMEX黄金", "最新价": 4300.0, "涨跌幅": 0.8}
+            {"名称": "COMEX黄金", "最新价": 4300.0, "涨跌幅": 0.8},
+            {"名称": "COMEX白银", "最新价": 65.0, "涨跌幅": -0.1}
         ]),
     )
     overview = _adapter(monkeypatch, module).fetch_market_overview()
