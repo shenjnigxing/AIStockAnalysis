@@ -117,7 +117,14 @@ class DataSyncService:
             checkpoint = self.uow.sync_checkpoints.get_or_create("master", "all")
             checkpoint.checkpoint_value = utcnow().isoformat()
             self.uow.commit()
-            return {"rows": written, "force_full": force_full, "provider": self.adapter.provider_name}
+            return {
+                "rows": written,
+                "force_full": force_full,
+                "provider": self.adapter.provider_name,
+                "upstream_provider": self.adapter.upstream_usage.get(
+                    "master", self.adapter.provider_name
+                ),
+            }
 
         return self._run_job("master", {"force_full": force_full}, runner)
 
