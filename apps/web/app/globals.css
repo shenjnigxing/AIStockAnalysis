@@ -1625,3 +1625,138 @@ button, .actionButton, .primaryLink {
   font-size: 13px;
   text-align: center;
 }
+
+/* Independent recommendation strategy profiles */
+.recommendationProfiles {
+  margin: 22px 0;
+}
+.recommendationProfileGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 14px;
+}
+.recommendationProfileCard {
+  min-width: 0;
+  padding: 18px;
+}
+.recommendationProfileTitle {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.recommendationProfileTitle h3 {
+  margin: 0;
+  color: var(--navy-strong);
+  font-size: 17px;
+}
+.recommendationProfileTitle p {
+  margin: 7px 0 0;
+  color: #63718a;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.profileStatus {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  padding: 4px 9px;
+  color: var(--success);
+  background: #eaf5ee;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.profileStatusMuted {
+  color: #69758a;
+  background: #eef1f5;
+}
+.recommendationProfileMeta,
+.recommendationProfileSignals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  color: #68768d;
+  font-size: 11px;
+}
+.recommendationProfileMeta {
+  padding: 11px 0;
+  margin-top: 8px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.recommendationProfileList {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.recommendationProfileList li {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+.recommendationProfileList li:last-child {
+  border-bottom: 0;
+}
+.recommendationProfileStock {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.recommendationProfileStock a {
+  display: grid;
+  gap: 2px;
+  color: var(--navy-strong);
+  text-decoration: none;
+}
+.recommendationProfileStock a:hover {
+  color: var(--accent);
+}
+.recommendationProfileStock small {
+  color: #77849a;
+  font-size: 11px;
+}
+.recommendationProfileStock > strong {
+  color: var(--navy);
+  font-variant-numeric: tabular-nums;
+}
+.recommendationProfileList li > p {
+  margin: 7px 0;
+  color: #46556e;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.recommendationProfileSignals {
+  margin-top: 6px;
+}
+.recommendationProfileRisk {
+  display: block;
+  margin-top: 6px;
+  color: var(--danger);
+  font-size: 11px;
+}
+.recommendationProfileUnavailable {
+  margin-top: 12px;
+  padding: 13px;
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  color: #647189;
+  font-size: 12px;
+}
+.recommendationProfileUnavailable p {
+  margin: 6px 0;
+  line-height: 1.6;
+}
+.recommendationProfileUnavailable ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+.recommendationProfileNotice {
+  margin: 10px 2px 0;
+  color: #748097;
+  font-size: 11px;
+  line-height: 1.6;
+}
+@media (max-width: 900px) {
+  .recommendationProfileGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
