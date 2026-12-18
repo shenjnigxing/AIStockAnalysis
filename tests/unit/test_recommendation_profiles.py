@@ -1,3 +1,7 @@
+from datetime import date, datetime, timedelta
+from types import SimpleNamespace
+
+from recommendation_core.data_quality import daily_history_quality_issue, quote_quality_issue
 from recommendation_core.profiles import (
     PROFILE_SPECS,
     UNAVAILABLE_PROFILES,
@@ -40,12 +44,6 @@ def test_data_dependent_profiles_are_explicitly_unavailable():
     keys = {profile["key"] for profile in UNAVAILABLE_PROFILES}
     assert keys == {"sector_rotation", "event_driven"}
     assert all(profile["required_data"] for profile in UNAVAILABLE_PROFILES)
-
-
-from datetime import date, datetime, timedelta
-from types import SimpleNamespace
-
-from recommendation_core.data_quality import daily_history_quality_issue, quote_quality_issue
 
 
 def test_quote_quality_rejects_non_positive_or_non_finite_prices():
