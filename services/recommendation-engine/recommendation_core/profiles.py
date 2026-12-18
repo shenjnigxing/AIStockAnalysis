@@ -157,6 +157,10 @@ class RecommendationProfileService:
         quotes = self.uow.realtime_quotes.latest_by_symbol(symbols, self.provider)
         symbols = [symbol for symbol in symbols if symbol in quotes]
         names = self.uow.stock_master.names_by_symbols(symbols)
+        # Exclude explicitly tagged ST / *ST names. Sector and market-cap fields
+        # are not present in StockMaster yet, so those preferences are disclosed
+        # as unverified instead of guessed from a ticker or company name.
+        symbols = [symbol for symbol in symbols if not names.get(symbol, '').strip().upper().startswith(('ST', '*ST'))]
         enabled = set(self._enabled_keys())
         profiles: list[dict[str, Any]] = []
         for spec in PROFILE_SPECS:
@@ -276,7 +280,7 @@ class RecommendationProfileService:
             "screener_run_id": screener_run.id,
             "candidate_count": len(symbols),
             "profiles": profiles,
-            "notice": "各方案独立评分，不代表历史收益或未来收益；事件驱动和行业轮动在数据源接入前不会生成推荐。",
+            "notice": "各方案独立评分，不代表历史收益或未来收益。已排除名称以 ST / *ST 开头的证券；当前证券主数据缺少行业分类与总/流通市值字段，科技行业属性及30–300亿元市值偏好暂不能可靠过滤。事件驱动和行业轮动在真实数据源接入前不会生成推荐。",
         }
 
     @staticmethod
