@@ -164,10 +164,10 @@ def _attach_market_quality(result: dict[str, Any]) -> dict[str, Any]:
         expected_count = {"global_indices": 5, "precious_metals": 2}.get(key)
         if not available:
             state, state_label = "unavailable", "暂不可用"
-        elif expected_count is not None and record_count < expected_count:
-            state, state_label = "partial", "覆盖不完整"
         elif "daily_close" in quote_types:
             state, state_label = "delayed", "历史收盘数据"
+        elif expected_count is not None and record_count < expected_count:
+            state, state_label = "partial", "覆盖不完整"
         else:
             state, state_label = "available", "行情快照可用"
         markets.append({
