@@ -79,7 +79,12 @@ def _normalise_execution_metadata(row: dict[str, Any]) -> tuple[dict[str, Any], 
 
     raw_up = row.get("limit_up_price")
     raw_down = row.get("limit_down_price")
-    supplied = any(value is not None for value in (raw_up, raw_down, row.get("is_suspended")))
+    supplied = (
+        raw_up is not None
+        or raw_down is not None
+        or row.get("limit_rule_source") not in (None, "", "unknown")
+        or row.get("limit_rule_version") not in (None, "", "unknown")
+    )
     source = str(row.get("limit_rule_source", "unknown") or "unknown")
     version = str(row.get("limit_rule_version", "unknown") or "unknown")
 
