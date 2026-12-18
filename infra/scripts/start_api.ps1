@@ -34,9 +34,9 @@
   preferring an environment where AkShare can be imported.
 
 .EXAMPLE
-  pwsh -File infra/scripts/start_api.ps1
+  powershell -File infra/scripts/start_api.ps1
 
-  pwsh -File infra/scripts/start_api.ps1 -Port 8010 -Mock
+  powershell -File infra/scripts/start_api.ps1 -Port 8010 -Mock
 #>
 [CmdletBinding()]
 param(
@@ -88,7 +88,7 @@ foreach ($candidate in $candidates) {
 }
 if (-not $python) { $python = $fallbackPython }
 if (-not $python) {
-    Write-Error "未找到仓库内的虚拟环境，请先执行：pwsh -File infra/scripts/dev_bootstrap.ps1"
+    Write-Error "未找到仓库内的虚拟环境，请先执行：powershell -File infra/scripts/dev_bootstrap.ps1"
     exit 1
 }
 
