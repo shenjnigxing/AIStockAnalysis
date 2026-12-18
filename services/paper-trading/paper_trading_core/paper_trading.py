@@ -145,7 +145,11 @@ class PaperTradingService:
     def _match(self, order: PaperOrder) -> bool:
         """Try to fill an order against the latest market price."""
         account = self.ensure_account()
-        if order.side == "buy" and order.quantity < LOT_SIZE:
+        # A-share buy orders must be whole board lots. Odd-lot sells remain
+        # allowed so an existing residual position can be fully liquidated.
+        if order.side == "buy" and (
+            order.quantity < LOT_SIZE or order.quantity % LOT_SIZE != 0
+        ):
             return False
 
         market_price = self._market_price(order.symbol)
