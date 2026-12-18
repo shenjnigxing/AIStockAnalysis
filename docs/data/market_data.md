@@ -40,7 +40,7 @@ AkShare 函数名可能随版本变化，_resolve() 支持函数别名。字段�
 | 日线 | daily_bars | trade_date、OHLC、volume、amount、source_provider、upstream_provider、adjustment_basis |
 | 分钟线 | minute_bars | bar_time、OHLC、volume、amount、source_provider、upstream_provider |
 | 实时行情 | realtime_quotes | quote_time、price、change_pct、volume、amount、source_provider、upstream_provider |
-| 事件 | event_feeds | symbol、event_date、event_type、title、detail、source_provider |
+| 事件 | event_feeds | symbol、event_date、event_type、title、detail、published_at、source_provider、upstream_provider、source_url |
 
 执行约束元数据位于 daily_bars：
 - is_suspended：是否停牌，允许 NULL；
@@ -59,7 +59,7 @@ AkShare 函数名可能随版本变化，_resolve() 支持函数别名。字段�
 
 PIT Repository 只允许追加；相同内容重试幂等，已存在日期快照若字段冲突则拒绝覆盖。PITUniverseService.coverage() 逐标的检查快照和必填字段，缺失时返回 status=insufficient；不允许从当前 StockMaster 名称、行业或市值回填历史。
 
-当前只有表结构、追加式 Repository、覆盖率服务和 GET /api/data/pit-coverage?trade_date=YYYY-MM-DD&symbols=000001,600000 查询接口；历史 ST/行业/市值数据源及同步任务尚未接入，因此不能宣称历史 PIT 覆盖已建立。
+当前只有表结构、追加式 Repository、覆盖率服务和 GET /api/data/pit-coverage?trade_date=YYYY-MM-DD&symbols=000001,600000 查询接口；历史 ST/行业/市值数据源及同步任务尚未接入，因此不能宣称历史 PIT 覆盖已建立。\n\n事件表增加 published_at、upstream_provider 和 source_url。EventFeedRepository.for_symbols_as_of(symbols, available_as_of) 只返回发布时间明确且不晚于决策时点的事件；发布时间缺失或晚于决策时点的记录一律排除。事件源接入和历史事件回填尚未完成，event_driven 方案继续 unavailable。
 
 ## 5. 来源追踪字段
 
