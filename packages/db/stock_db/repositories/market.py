@@ -36,6 +36,17 @@ class StockMasterRepository(BaseRepository[StockMaster]):
             count += 1
         return count
 
+    def names_by_symbols(self, symbols: list[str]) -> dict[str, str]:
+        """Return display names for the requested security symbols."""
+        if not symbols:
+            return {}
+        stmt = select(StockMaster).where(StockMaster.symbol.in_(symbols))
+        return {
+            row.symbol: row.name
+            for row in self.session.scalars(stmt).all()
+            if row.name
+        }
+
     def active_symbols(self, limit: int | None = None) -> list[str]:
         stmt = select(StockMaster.symbol).where(StockMaster.is_active.is_(True))
         if limit is not None:
