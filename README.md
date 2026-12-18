@@ -105,11 +105,28 @@ default, so the system runs without editing anything:
 
 ### 3. Run
 
-Two terminals:
+Two terminals are required. On Windows, use the repository launcher for the API:
+
+`powershell
+# terminal 1 - from the repository root
+pwsh -ExecutionPolicy Bypass -File .\\infra\\scripts\\start_api.ps1
+
+# terminal 2
+cd apps/web
+npm run dev
+`
+
+The Windows launcher selects a repository virtual environment, checks whether
+AkShare is importable, configures the monorepo source paths, and uses the
+in-process development reloader. Do not use `uvicorn --reload` on Windows:
+its spawned worker can fall back to the base Python interpreter and lose the
+virtual environment's installed packages.
+
+On macOS/Linux, from the repository root:
 
 `bash
 # terminal 1
-cd apps/api && python -m uvicorn app.main:app --reload --port 8000
+cd apps/api && python dev_server.py
 
 # terminal 2
 cd apps/web && npm run dev
@@ -118,12 +135,17 @@ cd apps/web && npm run dev
 - Web: http://localhost:3000
 - API: http://localhost:8000/health
 
+To use a specific Python executable on Windows, pass it explicitly:
+
+`powershell
+pwsh -ExecutionPolicy Bypass -File .\\infra\\scripts\\start_api.ps1 -Python .\\apps\\api\\.venv\\Scripts\\python.exe
+`
+
 ### 4. First run
 
-`bash
-cd apps/api
-python -m uvicorn app.main:app --port 8000
-`
+Start the API using the same launcher described above. For a one-off run
+without source watching, add `-NoReload` on Windows or set
+`API_DEV_RELOAD=0` before running `python dev_server.py` on macOS/Linux.
 
 Open the dashboard and press **运行研究流水线** (also on the data centre
 page). One click runs: securities master → trading calendar → realtime
