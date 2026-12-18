@@ -49,3 +49,30 @@ def test_walk_forward_promotion_rejects_invalid_negative_drawdown():
     assert not WalkForwardBacktestService._promotion_check(
         [_metrics(), _metrics(), _metrics()], holdout
     )
+
+
+
+def test_walk_forward_rejects_request_level_non_neutral_market_state():
+    from types import SimpleNamespace
+
+    import pytest
+
+    from backtest_core.walk_forward_service import WalkForwardBacktestService
+    from stock_common.errors import ConflictError
+
+    class Evaluator:
+        def validate_strategy(self, strategy_key):
+            assert strategy_key == "ma_bullish_align"
+
+    service = WalkForwardBacktestService(
+        uow=object(),
+        backtest_service=SimpleNamespace(),
+        evaluator=Evaluator(),
+    )
+    with pytest.raises(ConflictError, match="静态市场状态"):
+        service.run(
+            {
+                "strategy_key": "ma_bullish_align",
+                "market_state": "bullish",
+            }
+        )
