@@ -3,8 +3,11 @@
 Fuses the screener candidate pool with multi-strategy signals, market state
 and risk penalties into an explainable A/B/C/D recommendation.
 
-Scoring follows the product spec:
-    total_score = quant_score - risk_score + llm_score_adjustment
+Scoring follows the deterministic ranking policy:
+    total_score = clip(quant_score - risk_score, 0, 100)
+
+The LLM may provide explanation and counter-arguments, but never changes
+recommendation levels or ranking.
 """
 
 from __future__ import annotations
