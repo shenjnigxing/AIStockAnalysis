@@ -75,6 +75,7 @@ class DailyBar(Base):
     volume: Mapped[float] = mapped_column(Float, default=0)
     amount: Mapped[float] = mapped_column(Float, default=0)
     source_provider: Mapped[str] = mapped_column(String(32), default="unknown", server_default="unknown", nullable=False)
+    upstream_provider: Mapped[str] = mapped_column(String(32), default="unknown", server_default="unknown", nullable=False)
 
 
 class MinuteBar(Base):
@@ -91,6 +92,7 @@ class MinuteBar(Base):
     volume: Mapped[float] = mapped_column(Float, default=0)
     amount: Mapped[float] = mapped_column(Float, default=0)
     source_provider: Mapped[str] = mapped_column(String(32), default="unknown", server_default="unknown", nullable=False)
+    upstream_provider: Mapped[str] = mapped_column(String(32), default="unknown", server_default="unknown", nullable=False)
 
 
 class RealtimeQuote(Base):
@@ -105,6 +107,7 @@ class RealtimeQuote(Base):
     volume: Mapped[float] = mapped_column(Float, default=0)
     amount: Mapped[float] = mapped_column(Float, default=0)
     source_provider: Mapped[str] = mapped_column(String(32), default="unknown", server_default="unknown", nullable=False)
+    upstream_provider: Mapped[str] = mapped_column(String(32), default="unknown", server_default="unknown", nullable=False)
 
 
 class ResearchPipelineRun(Base):
