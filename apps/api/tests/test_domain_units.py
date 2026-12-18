@@ -161,6 +161,41 @@ def test_cash_and_position_stay_in_sync_after_a_fill(uow: UnitOfWork) -> None:
 # ----------------------------------------------------------------------
 # backtest
 # ----------------------------------------------------------------------
+def test_execution_metadata_normalisation_preserves_unknowns_and_rejects_partial_bands() -> None:
+    from data_ingest.data_sync import _normalise_execution_metadata
+
+    absent, warned = _normalise_execution_metadata({"is_suspended": False})
+    assert warned is False
+    assert absent["is_suspended"] is False
+    assert absent["limit_up_price"] is None
+    assert absent["limit_down_price"] is None
+    assert absent["limit_rule_source"] == "unknown"
+
+    partial, warned = _normalise_execution_metadata({
+        "is_suspended": False,
+        "limit_up_price": 11.0,
+        "limit_down_price": None,
+        "limit_rule_source": "eastmoney",
+        "limit_rule_version": "provider-v1",
+    })
+    assert warned is True
+    assert partial["is_suspended"] is False
+    assert partial["limit_up_price"] is None
+    assert partial["limit_down_price"] is None
+    assert partial["limit_rule_source"] == "unknown"
+
+    valid, warned = _normalise_execution_metadata({
+        "is_suspended": False,
+        "limit_up_price": 11.0,
+        "limit_down_price": 9.0,
+        "limit_rule_source": "eastmoney",
+        "limit_rule_version": "provider-v1",
+    })
+    assert warned is False
+    assert valid["limit_up_price"] == pytest.approx(11.0)
+    assert valid["limit_down_price"] == pytest.approx(9.0)
+
+
 def test_a_share_execution_constraints_fail_closed() -> None:
     from types import SimpleNamespace
 
@@ -441,7 +476,7 @@ def test_backtest_allows_756_bars_and_marks_execution_limits_unverified(uow: Uni
     from backtest_core.backtest import BacktestService
     from stock_common.json_utils import loads_json
 
-    start = date(2022, 1, 1)
+    start = date(2024, 1, 1)
     for offset in range(756):
         price = 10.0 + offset * 0.001
         uow.session.add(
@@ -468,6 +503,9 @@ def test_backtest_allows_756_bars_and_marks_execution_limits_unverified(uow: Uni
     assert metrics["unknown_price_limit_bars"] == 756
     assert metrics["unknown_suspension_bars"] == 756
     assert metrics["total_trades"] == 0
+    assert metrics["stamp_tax_rate"] == pytest.approx(0.0005)
+    assert metrics["performance_status"] == "degraded_execution_constraints_unknown"
+    assert job.status == "degraded"
 
 
 # ----------------------------------------------------------------------
