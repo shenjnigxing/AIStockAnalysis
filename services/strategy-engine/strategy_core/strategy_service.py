@@ -126,6 +126,7 @@ class StrategyService:
             )
 
     def evaluate(self, symbol: str, strategy_keys: list[str] | None, context: dict) -> tuple[int, list]:
+        self.ensure_definitions()
         run = StrategyRun(
             scope="single" if symbol else "batch",
             symbol=symbol,
@@ -151,6 +152,7 @@ class StrategyService:
         The research pipeline needs the per-strategy hit statistics for a
         whole universe, and one run keeps that summary consistent.
         """
+        self.ensure_definitions()
         run = StrategyRun(scope="batch", symbol="", status="completed")
         self.uow.session.add(run)
         self.uow.flush()
