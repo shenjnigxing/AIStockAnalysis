@@ -82,6 +82,8 @@ StrategyService.ensure_definitions() 首次使用时将内置 STRATEGY_SPECS 实
 - POST /api/strategy/toggle
 - POST /api/strategy/params/update
 
+`/list` 返回 `validation_status`，详情接口返回 `validation_report`。当前没有面向客户端的晋级写接口；`set_validation_status` 是内部服务能力，必须由可信的 Walk-forward 验证流水线调用。
+
 /evaluate 接收 StrategyEvaluateRequest，其中 context 由调用方提供。批量评估应复用同一上下文口径。
 
 ## 8. 晋级门禁与当前限制
@@ -89,7 +91,7 @@ StrategyService.ensure_definitions() 首次使用时将内置 STRATEGY_SPECS 实
 - Walk-forward 验证报告必须使用 expanding-window + sealed final holdout，至少 3 折；holdout 不得参与参数选择。
 - 样本外折和最终 holdout 均需提供年化、夏普、最大回撤、Calmar、换手、胜率、盈亏比、基准收益和完整成本假设。
 - 参数搜索试验次数必须记录；缺失字段、holdout 泄漏或 `promotion_eligible` 不为 true 时，策略不能设为 passed。
-- 当前已完成报告校验、状态持久化和推荐准入过滤；Walk-forward 执行结果自动写入策略注册表的端到端编排尚未接通。故默认没有任何策略自动晋级，必须先接入真实验证流水线，不能手工伪造通过状态。
+- 当前已完成报告结构校验、状态持久化和推荐准入过滤；Walk-forward 执行结果自动写入策略注册表的端到端编排尚未接通。报告结构校验不等于证明指标真实性；在可信验证流水线接通前，不应调用内部状态更新方法晋级策略，默认策略全部保持 disabled。
 
 ## 9. 新增策略检查清单
 
