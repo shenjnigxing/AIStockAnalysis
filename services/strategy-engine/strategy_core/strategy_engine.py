@@ -230,7 +230,12 @@ class HeuristicStrategy(StrategyBase):
         market_factor = self._market_fit_factor(market_state)
         score = round(_clip(base_score * market_factor, 0.0, 100.0), 2)
 
-        hit_threshold = 64.0 if market_state == "panic" and self.category in {"emotion", "trend"} else 60.0
+        default_hit_threshold = 64.0 if market_state == "panic" and self.category in {"emotion", "trend"} else 60.0
+        strategy_params = context.get("strategy_params") or {}
+        configured_threshold = strategy_params.get("hit_threshold", default_hit_threshold) if isinstance(strategy_params, dict) else default_hit_threshold
+        if isinstance(configured_threshold, bool) or not isinstance(configured_threshold, (int, float)) or not math.isfinite(float(configured_threshold)) or not 40.0 <= float(configured_threshold) <= 90.0:
+            raise ValueError("strategy parameter hit_threshold must be a finite number between 40 and 90")
+        hit_threshold = float(configured_threshold)
         hit = score >= hit_threshold
         confidence = round(_clip(0.25 + score / 120.0 + (0.1 if hit else 0.0), 0.0, 1.0), 2)
 
