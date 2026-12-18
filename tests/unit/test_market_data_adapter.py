@@ -406,3 +406,62 @@ def test_adjusted_daily_bars_fall_back_to_tencent(
     assert len(rows) == 1
     assert calls == [("sh600519", "qfq")]
     assert adapter.upstream_usage["daily_qfq"] == "stock_zh_a_hist_tx"
+
+
+
+def test_global_indices_fall_back_to_sina_daily_closes(
+    monkeypatch: pytest.MonkeyPatch, real_provider: None
+) -> None:
+    def blocked() -> pd.DataFrame:
+        raise RuntimeError("Eastmoney unavailable")
+
+    def sina(symbol: str) -> pd.DataFrame:
+        return pd.DataFrame([
+            {"date": "2026-12-17", "close": 100.0},
+            {"date": "2026-12-18", "close": 102.0},
+        ])
+
+    module = _fake_akshare(
+        stock_zh_a_spot_em=lambda: _em_spot_frame(),
+        index_global_spot_em=blocked,
+        index_us_stock_sina=sina,
+        futures_global_spot_em=lambda: pd.DataFrame([
+            {"名称": "COMEX黄金", "最新价": 4300.0, "涨跌幅": 0.8}
+        ]),
+    )
+    overview = _adapter(monkeypatch, module).fetch_market_overview()
+    assert overview["global_indices"]["available"] is True
+    assert overview["global_indices"]["source"] == "新浪历史日线（备用，非实时）"
+    assert overview["global_indices"]["items"][0]["change_pct"] == pytest.approx(2.0)
+    assert "不代表盘中实时涨跌" in overview["global_indices"]["notice"]
+
+
+def test_precious_metals_fall_back_to_sina_realtime(
+    monkeypatch: pytest.MonkeyPatch, real_provider: None
+) -> None:
+    def blocked() -> pd.DataFrame:
+        raise RuntimeError("Eastmoney unavailable")
+
+    sina_frame = pd.DataFrame([
+        {"名称": "COMEX黄金", "最新价": 4300.0, "涨跌幅": 0.8, "日期": "2026-12-18", "行情时间": "10:30:00"},
+        {"名称": "COMEX白银", "最新价": 65.0, "涨跌幅": -0.1, "日期": "2026-12-18", "行情时间": "10:30:00"},
+    ])
+    calls: list[str] = []
+
+    def sina(symbol: str) -> pd.DataFrame:
+        calls.append(symbol)
+        return sina_frame
+
+    module = _fake_akshare(
+        stock_zh_a_spot_em=lambda: _em_spot_frame(),
+        index_global_spot_em=lambda: pd.DataFrame([
+            {"名称": "标普500", "最新价": 6000.0, "涨跌幅": 0.5}
+        ]),
+        futures_global_spot_em=blocked,
+        futures_foreign_commodity_realtime=sina,
+    )
+    overview = _adapter(monkeypatch, module).fetch_market_overview()
+    assert calls == ["GC,SI"]
+    assert overview["precious_metals"]["available"] is True
+    assert overview["precious_metals"]["source"] == "futures_foreign_commodity_realtime"
+    assert overview["precious_metals"]["items"][0]["time"] == "2026-12-18 10:30:00"
