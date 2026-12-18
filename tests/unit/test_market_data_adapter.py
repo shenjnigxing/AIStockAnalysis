@@ -330,7 +330,7 @@ def test_market_overview_counts_full_market_and_selects_global_quotes(
     module = _fake_akshare(
         stock_zh_a_spot_em=lambda: _em_spot_frame(),
         index_global_spot_em=lambda: global_frame,
-        futures_global_spot_em=lambda: metals_frame,
+        futures_global_realtime_em=lambda: metals_frame,
     )
     overview = _adapter(monkeypatch, module).fetch_market_overview()
     assert overview["ashares"]["available"] is True
@@ -425,7 +425,7 @@ def test_global_indices_fall_back_to_sina_daily_closes(
         stock_zh_a_spot_em=lambda: _em_spot_frame(),
         index_global_spot_em=blocked,
         index_us_stock_sina=sina,
-        futures_global_spot_em=lambda: pd.DataFrame([
+        futures_global_realtime_em=lambda: pd.DataFrame([
             {"名称": "COMEX黄金", "最新价": 4300.0, "涨跌幅": 0.8}
         ]),
     )
@@ -457,11 +457,11 @@ def test_precious_metals_fall_back_to_sina_realtime(
         index_global_spot_em=lambda: pd.DataFrame([
             {"名称": "标普500", "最新价": 6000.0, "涨跌幅": 0.5}
         ]),
-        futures_global_spot_em=blocked,
-        futures_foreign_commodity_realtime=sina,
+        futures_global_realtime_em=blocked,
+        futures_foreign_realtime_sina=sina,
     )
     overview = _adapter(monkeypatch, module).fetch_market_overview()
     assert calls == ["GC,SI"]
     assert overview["precious_metals"]["available"] is True
-    assert overview["precious_metals"]["source"] == "futures_foreign_commodity_realtime"
+    assert overview["precious_metals"]["source"] == "futures_foreign_realtime_sina"
     assert overview["precious_metals"]["items"][0]["time"] == "2026-12-18 10:30:00"
