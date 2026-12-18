@@ -91,7 +91,7 @@ StrategyService.ensure_definitions() 首次使用时将内置 STRATEGY_SPECS 实
 - Walk-forward 验证报告必须使用 expanding-window + sealed final holdout，至少 3 折；holdout 不得参与参数选择。
 - 样本外折和最终 holdout 均需提供年化、夏普、最大回撤、Calmar、换手、胜率、盈亏比、基准收益和完整成本假设；还要校验训练/测试日期窗口、最小样本量、holdout 时间隔离和参数试验次数可追溯。
 - 参数搜索试验次数必须记录且各折/最终参数选择次数之和必须等于总次数；缺失字段、时间窗口重叠、holdout 泄漏、负成本、执行限制未核验、来源版本缺失或 `promotion_eligible` 不为 true 时，策略不能设为 passed。
-- 当前已完成报告结构校验、状态持久化和推荐准入过滤；Walk-forward 执行结果自动写入策略注册表的端到端编排尚未接通。报告结构校验不等于证明指标真实性；在可信验证流水线接通前，不应调用内部状态更新方法晋级策略，默认策略全部保持 disabled。
+- 当前已完成报告结构校验、状态持久化和推荐准入过滤；技术指标类策略已能通过 StrategyBacktestEvaluator 接入单次日线回测，Walk-forward 执行结果自动写入策略注册表的端到端编排尚未接通。报告结构校验不等于证明指标真实性；在可信验证流水线接通前，不应调用内部状态更新方法晋级策略，默认策略全部保持 disabled。
 
 ## 9. 新增策略检查清单
 
@@ -102,4 +102,4 @@ StrategyService.ensure_definitions() 首次使用时将内置 STRATEGY_SPECS 实
 - feature_snapshot 包含复核该信号所需的关键输入；
 - 加策略注册表测试、边界值测试；
 - 在 strategy_service 和 API 层验证持久化行为；
-- 若参数可调，测试证明参数确实进入 evaluator，而不只是保存入库。
+- 若参数可调，测试证明参数确实进入 evaluator，而不只是保存入库。\n\n## 10. 策略回测适配边界\n\n- Backtest API 的 `strategy_key` 显式选择注册表战法；未指定时保留旧 MA5/MA20 兼容策略。\n- 策略 evaluator 每次只看到截至当前收盘的历史 bars 前缀；未来 bars 不参与当前信号。\n- 现有 T+1 开盘撮合、停牌/涨跌停阻断、成本模型和风控退出不由策略 evaluator 改写。\n- VWAP、主力资金、公告事件、龙虎榜、大单资金、回购/业绩类战法目前缺少可用的 PIT 外部证据，回测适配器会 fail closed。不能用当前快照或默认 0 伪造历史输入。\n- market_state 暂为整次请求的静态输入，默认 neutral；尚未具备逐日 PIT 市场状态序列。\n
