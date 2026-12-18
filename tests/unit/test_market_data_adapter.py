@@ -475,7 +475,11 @@ def test_market_overview_includes_source_level_quality_summary(
     module = _fake_akshare(
         stock_zh_a_spot_em=lambda: _em_spot_frame(),
         index_global_spot_em=lambda: pd.DataFrame([
-            {"名称": "标普500", "最新价": 6000.0, "涨跌幅": 0.5}
+            {"名称": "标普500", "最新价": 6000.0, "涨跌幅": 0.5},
+            {"名称": "纳斯达克综合指数", "最新价": 20000.0, "涨跌幅": 0.2},
+            {"名称": "道琼斯工业平均指数", "最新价": 43000.0, "涨跌幅": 0.1},
+            {"名称": "日经225", "最新价": 39000.0, "涨跌幅": -0.1},
+            {"名称": "恒生指数", "最新价": 20000.0, "涨跌幅": 0.3}
         ]),
         futures_global_realtime_em=lambda: pd.DataFrame([
             {"名称": "COMEX黄金", "最新价": 4300.0, "涨跌幅": 0.8},
@@ -513,3 +517,27 @@ def test_market_overview_marks_daily_close_fallback_as_degraded(
     global_health = next(item for item in quality["markets"] if item["key"] == "global_indices")
     assert global_health["state"] == "delayed"
     assert global_health["state_label"] == "历史收盘数据"
+
+
+def test_market_overview_marks_missing_metal_contract_as_partial_coverage(
+    monkeypatch: pytest.MonkeyPatch, real_provider: None
+) -> None:
+    module = _fake_akshare(
+        stock_zh_a_spot_em=lambda: _em_spot_frame(),
+        index_global_spot_em=lambda: pd.DataFrame([
+            {"名称": "标普500", "最新价": 6000.0, "涨跌幅": 0.5},
+            {"名称": "纳斯达克综合指数", "最新价": 20000.0, "涨跌幅": 0.2},
+            {"名称": "道琼斯工业平均指数", "最新价": 43000.0, "涨跌幅": 0.1},
+            {"名称": "日经225", "最新价": 39000.0, "涨跌幅": -0.1},
+            {"名称": "恒生指数", "最新价": 20000.0, "涨跌幅": 0.3}
+        ]),
+        futures_global_realtime_em=lambda: pd.DataFrame([
+            {"名称": "COMEX黄金", "最新价": 4300.0, "涨跌幅": 0.8}
+        ]),
+    )
+    overview = _adapter(monkeypatch, module).fetch_market_overview()
+    metal_health = next(item for item in overview["data_quality"]["markets"] if item["key"] == "precious_metals")
+    assert overview["data_quality"]["status"] == "degraded"
+    assert metal_health["state"] == "partial"
+    assert metal_health["record_count"] == 1
+    assert metal_health["expected_count"] == 2
