@@ -567,6 +567,13 @@ class BacktestService:
                 "low" if turnover_amount < init_cash * 1.2 else "medium" if turnover_amount < init_cash * 3.0 else "high"
             ),
         }
+        execution_constraints_verified = bool(metrics["execution_constraints_verified"])
+        job.status = "completed" if execution_constraints_verified else "degraded"
+        metrics["performance_status"] = (
+            "execution_constraints_verified"
+            if execution_constraints_verified
+            else "degraded_execution_constraints_unknown"
+        )
         self.uow.session.add(BacktestReport(job_id=job.id, metrics_json=dumps_json(metrics)))
         write_audit(
             self.uow.audit_logs,
