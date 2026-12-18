@@ -164,6 +164,19 @@ MIGRATIONS: tuple[Migration, ...] = (
             "ALTER TABLE backtest_trades ADD COLUMN signal_price FLOAT",
         ),
     ),
+    Migration(
+        11,
+        "add_research_snapshot_provenance",
+        (
+            "ALTER TABLE daily_bars ADD COLUMN adjustment_basis VARCHAR(16) NOT NULL DEFAULT 'unknown'",
+            "ALTER TABLE daily_bars ADD COLUMN ingested_at DATETIME",
+            "ALTER TABLE backtest_jobs ADD COLUMN data_snapshot_id INTEGER",
+            "ALTER TABLE backtest_jobs ADD COLUMN data_snapshot_sha256 VARCHAR(64)",
+            "ALTER TABLE backtest_jobs ADD COLUMN code_commit_sha VARCHAR(40)",
+            "ALTER TABLE backtest_jobs ADD COLUMN strategy_version VARCHAR(64)",
+            "ALTER TABLE backtest_jobs ADD COLUMN cost_model_version VARCHAR(64)",
+        ),
+    ),
 )
 
 LATEST_VERSION = max(item.version for item in MIGRATIONS)
