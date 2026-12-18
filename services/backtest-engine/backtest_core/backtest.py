@@ -13,6 +13,7 @@ import json
 import math
 from statistics import mean
 from types import SimpleNamespace
+from typing import Callable
 
 from stock_common.clock import utcnow
 from stock_common.errors import ConflictError
@@ -167,11 +168,12 @@ def _max_drawdown(equity: list[float]) -> float:
 class BacktestService:
     """Runs a single-symbol, long-only backtest over persisted daily bars."""
 
-    def __init__(self, uow: UnitOfWork, min_bars: int = MIN_BARS) -> None:
+    def __init__(self, uow: UnitOfWork, min_bars: int = MIN_BARS, entry_signal_provider: Callable | None = None) -> None:
         if min_bars < 21:
             raise ValueError("min_bars cannot be lower than the strategy warm-up requirement (21).")
         self.uow = uow
         self.min_bars = int(min_bars)
+        self.entry_signal_provider = entry_signal_provider
 
     def _load_bars(self, symbol: str, start_date: str | None, end_date: str | None) -> list:
         provider = settings.effective_market_data_provider
@@ -182,6 +184,15 @@ class BacktestService:
     def run(self, payload: dict) -> BacktestJob:
         name = payload.get("name") or f"backtest-{utcnow().strftime('%Y%m%d%H%M%S')}"
         symbol = str(payload.get("symbol", "000001"))
+        strategy_key = str(payload.get("strategy_key") or "legacy_ma5_ma20_momentum")
+        strategy_market_state = str(payload.get("market_state") or "neutral")
+        if strategy_key != "legacy_ma5_ma20_momentum":
+            if self.entry_signal_provider is None:
+                raise ConflictError("策略回测信号适配器未配置，拒绝退回默认策略。")
+            try:
+                self.entry_signal_provider.validate_strategy(strategy_key)
+            except ValueError as exc:
+                raise ConflictError(str(exc)) from exc
         bars = self._load_bars(symbol, payload.get("start_date"), payload.get("end_date"))
         if len(bars) < self.min_bars:
             raise ConflictError(
@@ -265,6 +276,8 @@ class BacktestService:
             "position_limit": position_limit,
             "stop_loss": stop_loss,
             "take_profit": take_profit,
+            "strategy_key": strategy_key,
+            "market_state": strategy_market_state,
         }
 
         job = BacktestJob(
@@ -274,7 +287,10 @@ class BacktestService:
             data_snapshot_id=snapshot.id,
             data_snapshot_sha256=snapshot.snapshot_sha256,
             code_commit_sha=settings.build_commit_sha,
-            strategy_version=STRATEGY_VERSION,
+            strategy_version=(
+                STRATEGY_VERSION if strategy_key == "legacy_ma5_ma20_momentum"
+                else f"{STRATEGY_VERSION}:{strategy_key}:v1"
+            ),
             cost_model_version=COST_MODEL_VERSION,
         )
         self.uow.session.add(job)
@@ -452,7 +468,18 @@ class BacktestService:
 
             # Signals use information available at this close. Orders remain
             # pending until the next available bar's open.
-            signal_buy = quantity == 0 and index >= 20 and current_close > ma5 > ma20 and momentum > 0.01
+            if strategy_key == "legacy_ma5_ma20_momentum":
+                entry_signal = index >= 20 and current_close > ma5 > ma20 and momentum > 0.01
+            else:
+                signal = self.entry_signal_provider.evaluate(
+                    symbol=symbol,
+                    strategy_key=strategy_key,
+                    bars=bars,
+                    index=index,
+                    market_state=strategy_market_state,
+                )
+                entry_signal = bool(signal.hit)
+            signal_buy = quantity == 0 and entry_signal
             stop_by_loss = quantity > 0 and current_close <= avg_price * (1 - stop_loss)
             stop_by_gain = quantity > 0 and current_close >= avg_price * (1 + take_profit)
             trend_break = quantity > 0 and current_close < ma20
@@ -574,7 +601,7 @@ class BacktestService:
                     and "unknown" not in {row["upstream_provider"] for row in snapshot_rows}
                 ),
                 "code_commit_sha": settings.build_commit_sha,
-                "strategy_version": STRATEGY_VERSION,
+                "strategy_version": job.strategy_version,
                 "cost_model_version": COST_MODEL_VERSION,
             },
             "slippage_impact": round(slippage_rate, 4),
