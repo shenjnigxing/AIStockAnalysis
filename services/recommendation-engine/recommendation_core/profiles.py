@@ -22,6 +22,7 @@ LOW_VOL_MIN_AVERAGE_AMOUNT_20D = 20_000_000.0
 BREAKOUT_MIN_VOLUME_OR_AMOUNT_RATIO = 1.2
 PROFILE_MIN_QUALIFIED_SCORE = 60.0
 PROFILE_MIN_CANDIDATES = 2
+PROFILE_HARD_DAILY_RANGE_PCT = 7.5
 
 PROFILE_CORE_HITS: dict[str, set[str]] = {
     "tech_growth_trend": {"ma_bullish_align", "ma_expand", "platform_breakout"},
@@ -50,6 +51,19 @@ def _profile_minimum_candidate_issue(
 ) -> str | None:
     if qualified_count < minimum:
         return f"合格标的仅{qualified_count}只，少于最低要求{minimum}只，暂不生成推荐"
+    return None
+
+
+def _profile_hard_risk_issue(
+    return_5d: float,
+    return_20d: float,
+    distance_ma20: float,
+    daily_range_10d_pct: float | None,
+) -> str | None:
+    if return_5d > 20.0 or return_20d > 45.0 or distance_ma20 > 20.0:
+        return "短期急涨或价格偏离MA20超过硬阈值，强制降级为观察"
+    if daily_range_10d_pct is not None and daily_range_10d_pct > PROFILE_HARD_DAILY_RANGE_PCT:
+        return f"近10日平均日振幅超过{PROFILE_HARD_DAILY_RANGE_PCT:.1f}%，强制降级为观察"
     return None
 
 
@@ -370,8 +384,12 @@ class RecommendationProfileService:
                 return_20d = data["return_20d"]
                 distance_ma20 = data["distance_ma20"]
                 closes = data["closes"]
-                # Exclude sharply overheated names instead of only lowering their rank.
-                if return_5d > 20.0 or return_20d > 45.0 or distance_ma20 > 20.0:
+                # Extreme momentum/volatility is a hard downgrade, not a soft rank penalty.
+                hard_risk_issue = _profile_hard_risk_issue(
+                    return_5d, return_20d, distance_ma20, daily_range_10d_pct
+                )
+                if hard_risk_issue:
+                    excluded_by_gate[hard_risk_issue] = excluded_by_gate.get(hard_risk_issue, 0) + 1
                     continue
                 penalty, surge_notes = _surge_penalty(
                     return_5d, return_20d, distance_ma20, float(spec["surge_sensitivity"])
