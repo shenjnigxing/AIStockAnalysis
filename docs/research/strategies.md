@@ -66,13 +66,13 @@ HeuristicStrategy._market_fit_factor() 按 category 和 market_state 乘以适�
 
 ## 6. 策略生命周期
 
-StrategyService.ensure_definitions() 首次使用时将内置 STRATEGY_SPECS 实例化到 strategy_definitions，默认 enabled=True、version=1.0.0。
+StrategyService.ensure_definitions() 首次使用时将内置 STRATEGY_SPECS 实例化到 strategy_definitions，默认 enabled=True、validation_status=disabled、version=1.0.0。`enabled` 只是人工开关，不代表策略已经通过验证。
 
-支持 list_definitions、get_definition、toggle、update_params、param_history、evaluate 和 evaluate_batch。
+支持 list_definitions、get_definition、toggle、set_validation_status、update_params、param_history、evaluate 和 evaluate_batch。`set_validation_status(..., status="passed", report=...)` 仅接受至少3折、最终 holdout 未参与调参、参数试验次数有效、每折与 holdout 指标及成本假设齐全且 `promotion_eligible=true` 的报告。
 
 **重要实现边界：当前 update_params() 会保存 default_params、version 和 StrategyParamVersion 历史，但 StrategyRegistry.evaluate() 的启发式公式并未读取这些 params_json。** 因此“参数版本可保存”不等于“参数已经动态控制打分”。不要承诺任意参数调整都实时改变策略行为；真正接入参数驱动前，需给 StrategyBase/evaluator 定义明确参数协议并增加端到端测试。
 
-RecommendationService 和 RecommendationProfileService 会读取 strategy_definitions 的启用状态。尚无定义记录时使用内置策略；有定义但全部禁用时，不回退到默认 enabled。
+策略晋级门禁：`StrategyDefinition.validation_status` 取 `disabled / pending / passed / failed`，并持久化 `validation_report_json`。数据库迁移 13 为历史策略统一填充 `disabled`；新建策略同样默认 `disabled`。只有 `enabled=true AND validation_status=passed` 的策略会由 `StrategyDefinitionRepository.enabled_keys()` 返回，综合推荐和多方案推荐均不再回退到内置战法。综合推荐还要求候选至少命中一项已晋级战法，否则不分配推荐分数、不进入榜单。手动策略评估接口仍可用于诊断，但诊断命中不代表推荐准入。
 
 ## 7. API
 
@@ -84,7 +84,7 @@ RecommendationService 和 RecommendationProfileService 会读取 strategy_defini
 
 /evaluate 接收 StrategyEvaluateRequest，其中 context 由调用方提供。批量评估应复用同一上下文口径。
 
-## 8. 新增策略检查清单
+## 8. 晋级门禁与当前限制\n\n- Walk-forward 验证报告必须使用 expanding-window + sealed final holdout，至少 3 折；holdout 不得参与参数选择。\n- 样本外折和最终 holdout 均需提供年化、夏普、最大回撤、Calmar、换手、胜率、盈亏比、基准收益和完整成本假设。\n- 参数搜索试验次数必须记录；缺失字段、holdout 泄漏或 `promotion_eligible` 不为 true 时，策略不能设为 passed。\n- 当前已完成报告校验、状态持久化和推荐准入过滤；Walk-forward 执行结果自动写入策略注册表的端到端编排尚未接通。故默认没有任何策略自动晋级，必须先接入真实验证流水线，不能手工伪造通过状态。\n\n## 9. 新增策略检查清单
 
 - 使用共享特征，不在策略里重复实现不同口径的 MA/量比；
 - 规定缺失数据行为，不用未经核验的 0 伪装成真实数据；
