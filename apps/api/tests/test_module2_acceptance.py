@@ -1,3 +1,5 @@
+from datetime import date, timedelta
+
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -10,6 +12,7 @@ client = TestClient(app)
 def _bootstrap_candidates() -> None:
     assert client.post("/api/data/sync/master", json={"force_full": False}).status_code == 200
     assert client.post("/api/data/sync/realtime", json={"symbols": ["000001", "600000", "600519"]}).status_code == 200
+    assert client.post("/api/data/sync/daily", json={"symbols": ["000001", "600000", "600519"], "start_date": (date.today() - timedelta(days=90)).isoformat(), "end_date": date.today().isoformat()}).status_code == 200
     run = client.post("/api/screener/run", json={"mode": "intraday", "filters": {"top_n": 20, "min_change_pct": -10}})
     assert run.status_code == 200
 
