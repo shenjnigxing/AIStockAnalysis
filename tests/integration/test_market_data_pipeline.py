@@ -139,8 +139,7 @@ def test_sync_routes_persist_actual_fallback_source_provider(api_client) -> None
     minute_job = minute_response.json()
     assert minute_job["result"]["source_provider"] == "akshare"
     assert minute_job["result"]["upstream_provider"] == "sina"
-    assert minute_job["result"]["upstream_provider"] == "sina"
-    assert daily_job["result"]["upstream_by_symbol"] == {"600519": "sina"}
+    assert minute_job["result"]["upstream_by_symbol"] == {"600519": "sina"}
 
     with session_factory() as session:
         daily = session.scalar(select(DailyBar).where(DailyBar.symbol == "600519"))
