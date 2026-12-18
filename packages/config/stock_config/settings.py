@@ -99,6 +99,7 @@ class Settings:
     app_name: str = "stock-assistant-api"
     app_env: str = "dev"
     app_version: str = "0.2.0"
+    build_commit_sha: str = "unknown"
     log_level: str = "INFO"
 
     api_host: str = "0.0.0.0"
@@ -176,6 +177,7 @@ def _build() -> Settings:
         "app_name": os.getenv("APP_NAME", "stock-assistant-api"),
         "app_env": os.getenv("APP_ENV", "dev"),
         "app_version": os.getenv("APP_VERSION", "0.2.0"),
+        "build_commit_sha": os.getenv("GIT_COMMIT_SHA", "").strip() or os.getenv("GITHUB_SHA", "").strip() or "unknown",
         "log_level": os.getenv("LOG_LEVEL", "INFO").upper(),
         "api_host": os.getenv("API_HOST", "0.0.0.0"),
         "api_port": _env_int("API_PORT", 8000),
