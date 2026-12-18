@@ -25,6 +25,9 @@ class ResearchDataSnapshotRepository:
     def __init__(self, session) -> None:
         self.session = session
 
+    def get(self, snapshot_id: int) -> ResearchDataSnapshot | None:
+        return self.session.get(ResearchDataSnapshot, snapshot_id)
+
     def by_sha256(self, snapshot_sha256: str) -> ResearchDataSnapshot | None:
         return self.session.scalar(
             select(ResearchDataSnapshot).where(
