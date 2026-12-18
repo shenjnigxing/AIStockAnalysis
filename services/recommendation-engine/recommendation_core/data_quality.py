@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from stock_common.clock import is_trading_session, trading_day, utcnow
 
@@ -26,9 +26,9 @@ def quote_quality_issue(quote: object, now: datetime | None = None) -> str | Non
         return "缺少行情时间，无法验证新鲜度"
     current = now or utcnow()
     if quote_time.tzinfo is not None:
-        quote_time = quote_time.astimezone().replace(tzinfo=None)
+        quote_time = quote_time.astimezone(timezone.utc).replace(tzinfo=None)
     if current.tzinfo is not None:
-        current = current.astimezone().replace(tzinfo=None)
+        current = current.astimezone(timezone.utc).replace(tzinfo=None)
     age = current - quote_time
     if age < timedelta(minutes=-5):
         return "行情时间晚于当前时间"
