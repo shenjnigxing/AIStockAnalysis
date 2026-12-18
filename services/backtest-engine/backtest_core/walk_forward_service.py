@@ -68,6 +68,18 @@ class WalkForwardBacktestService:
         except ValueError as exc:
             raise ConflictError(str(exc)) from exc
 
+        # A request-level market state is a present-day/manual label, not a
+        # historical point-in-time observation. Applying it to every bar would
+        # leak one regime across the entire validation window. Until dated
+        # market-state snapshots are wired into the research data layer,
+        # walk-forward uses the neutral baseline only.
+        requested_market_state = str(payload.get("market_state") or "neutral").lower()
+        if requested_market_state != "neutral":
+            raise ConflictError(
+                "Walk-forward 暂不接受请求级静态市场状态；"
+                "逐交易日 PIT 市场状态数据源尚未接入，当前仅允许 neutral 基线。"
+            )
+
         symbol = str(payload.get("symbol", "000001"))
         mutable_bars = self.backtest._load_bars(
             symbol, payload.get("start_date"), payload.get("end_date")
