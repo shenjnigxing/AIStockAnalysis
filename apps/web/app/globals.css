@@ -1760,3 +1760,36 @@ button, .actionButton, .primaryLink {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+
+/* Stock detail chart terminal */
+.stockDetailSymbol { margin-left: 8px; color: #8996a2; font-size: 13px; font-weight: 500; }
+.stockChartCard { margin: 18px 0; min-width: 0; }
+.stockChartHeading { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
+.stockChartHeading h2 { margin:0; }
+.stockChartHeading p { margin:5px 0 0; color:#87949e; font-size:11px; }
+.stockChartHeading > span { color:#81909c; font-size:11px; }
+.stockChartToolbar { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin:16px 0 10px; }
+.stockPeriodTabs, .stockIndicatorToggles { display:flex; flex-wrap:wrap; gap:6px; }
+.stockPeriodTabs button, .stockIndicatorToggles button {
+  padding:7px 13px; border:1px solid #e3e9ee; border-radius:7px; color:#657584;
+  background:#fff; font-size:11px; cursor:pointer;
+}
+.stockPeriodTabs button.active { border-color:#b8d9d0; color:#117461; background:#edf7f3; font-weight:700; }
+.stockIndicatorToggles button.selected { border-color:#d8e2ea; color:#345b78; background:#f2f6f9; }
+.stockChartLegend { display:flex; flex-wrap:wrap; gap:14px; margin:12px 0 4px; color:#84919c; font-size:10px; }
+.stockChartLegend b { margin-left:4px; color:#44596b; font-weight:650; }
+.stockChartCanvas { width:100%; overflow:hidden; }
+.stockChartCanvas svg { display:block; width:100%; height:auto; min-height:230px; }
+.stockChartEmpty { padding:38px 16px; text-align:center; color:#7e8c98; font-size:12px; }
+.stockChartEmpty strong { color:#435a6c; font-size:14px; }
+.stockChartEmpty p { margin:8px 0 0; line-height:1.7; }
+.stockChartError { color:#b64d55; }
+.stockTechnicalMetrics { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:8px; margin-top:12px; }
+.stockTechnicalMetrics > div { min-width:0; padding:10px; border:1px solid #edf0f3; border-radius:8px; background:#fafcfd; }
+.stockTechnicalMetrics span, .stockTechnicalMetrics strong { display:block; }
+.stockTechnicalMetrics span { color:#87949e; font-size:10px; }
+.stockTechnicalMetrics strong { margin-top:6px; color:#344e61; font-size:13px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.stockChartFootnote { margin:12px 0 0; color:#98a2aa; font-size:10px; line-height:1.65; }
+@media(max-width:800px) { .stockTechnicalMetrics { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media(max-width:480px) { .stockTechnicalMetrics { grid-template-columns:repeat(2,minmax(0,1fr)); } .stockChartToolbar { align-items:flex-start; flex-direction:column; } }
