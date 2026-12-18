@@ -160,17 +160,20 @@ def _attach_market_quality(result: dict[str, Any]) -> dict[str, Any]:
         items = payload.get("items") or []
         available = bool(payload.get("available"))
         quote_types = {item.get("quote_type") for item in items if isinstance(item, dict)}
+        record_count = int(payload.get("total", len(items)) or 0)
+        expected_count = {"global_indices": 5, "precious_metals": 2}.get(key)
         if not available:
             state, state_label = "unavailable", "暂不可用"
+        elif expected_count is not None and record_count < expected_count:
+            state, state_label = "partial", "覆盖不完整"
         elif "daily_close" in quote_types:
             state, state_label = "delayed", "历史收盘数据"
         else:
             state, state_label = "available", "行情快照可用"
-        record_count = payload.get("total", len(items))
         markets.append({
             "key": key, "label": label, "state": state, "state_label": state_label,
             "source": payload.get("source") or "未取得数据源",
-            "record_count": int(record_count or 0),
+            "record_count": record_count, "expected_count": expected_count,
             "checked_at": payload.get("captured_at") or result.get("captured_at"),
             "notice": payload.get("notice") or "",
         })
