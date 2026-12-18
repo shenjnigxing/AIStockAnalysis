@@ -140,7 +140,7 @@ def test_walk_forward_requires_verified_snapshot_and_execution_evidence():
     assert report["provenance"]["code_commit_sha"] == "b" * 40
 
     kwargs["source_snapshot_sha256"] = "not-a-hash"
-    with pytest.raises(WalkForwardValidationError, match="64位行情快照"):
+    with pytest.raises(WalkForwardValidationError, match="行情快照 SHA-256"):
         run_walk_forward_validation(bars, **kwargs)
 
     kwargs["source_snapshot_sha256"] = "a" * 64
