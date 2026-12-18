@@ -353,3 +353,56 @@ def test_mock_market_overview_does_not_invent_market_breadth(
     assert overview["ashares"]["total"] == 0
     assert "不展示虚构" in overview["ashares"]["notice"]
 
+
+
+
+def test_market_overview_falls_back_to_sina_for_a_share_breadth(
+    monkeypatch: pytest.MonkeyPatch, real_provider: None
+) -> None:
+    def blocked() -> pd.DataFrame:
+        raise RuntimeError("Eastmoney rate limited")
+
+    sina_frame = pd.DataFrame([
+        {"代码": "sh600000", "名称": "浦发银行", "最新价": 9.5, "涨跌幅": 1.2, "成交量": 500.0, "成交额": 4750.0},
+        {"代码": "sz000001", "名称": "平安银行", "最新价": 10.0, "涨跌幅": -0.8, "成交量": 600.0, "成交额": 6000.0},
+        {"代码": "sz000002", "名称": "万科A", "最新价": 8.0, "涨跌幅": 0.0, "成交量": 700.0, "成交额": 5600.0},
+    ])
+    module = _fake_akshare(
+        stock_zh_a_spot_em=blocked,
+        stock_zh_a_spot_sina=lambda: sina_frame,
+    )
+    overview = _adapter(monkeypatch, module).fetch_market_overview()
+    assert overview["ashares"]["available"] is True
+    assert overview["ashares"]["source"] == "新浪全市场快照"
+    assert overview["ashares"]["total"] == 3
+    assert overview["ashares"]["up"] == 1
+    assert overview["ashares"]["down"] == 1
+    assert overview["ashares"]["flat"] == 1
+
+
+def test_adjusted_daily_bars_fall_back_to_tencent(
+    monkeypatch: pytest.MonkeyPatch, real_provider: None
+) -> None:
+    def blocked(**_: object) -> pd.DataFrame:
+        raise RuntimeError("upstream unavailable")
+
+    calls: list[tuple[str, str]] = []
+
+    def tencent(symbol: str, start_date: str, end_date: str, adjust: str) -> pd.DataFrame:
+        calls.append((symbol, adjust))
+        return _sina_daily_frame()
+
+    adapter = _adapter(
+        monkeypatch,
+        _fake_akshare(
+            stock_zh_a_hist_em=blocked,
+            stock_zh_a_hist_sina=blocked,
+            stock_zh_a_hist_tx=tencent,
+        ),
+    )
+    rows = adapter.fetch_daily_bars_adjusted(
+        "600519", date(2024, 1, 1), date(2024, 1, 5), "qfq"
+    )
+    assert len(rows) == 1
+    assert calls == [("sh600519", "qfq")]
+    assert adapter.upstream_usage["daily_qfq"] == "stock_zh_a_hist_tx"
