@@ -13,6 +13,12 @@ type DataJob = {
   error_message?: string | null;
 };
 
+type MarketQuality = {
+  status: string; checked_at?: string; available_markets: number; total_markets: number;
+  markets: Array<{ key: string; label: string; state: string; state_label: string; source: string; record_count: number; notice: string }>;
+  timestamp_semantics?: string;
+};
+
 type QualityIssue = {
   id: number;
   issue_type: string;
@@ -76,11 +82,12 @@ function issueTypeLabel(value: string): string {
 }
 
 export default async function DataCenterPage() {
-  const [jobsRes, issuesRes, systemRes, pipelineRes] = await Promise.all([
+  const [jobsRes, issuesRes, systemRes, pipelineRes, marketRes] = await Promise.all([
     fetchApiResult<{ items: DataJob[] }>("/api/data/jobs", { items: [] }),
     fetchApiResult<{ items: QualityIssue[] }>("/api/data/quality/issues", { items: [] }),
     fetchApiResult<{ market_data_provider?: string }>("/api/system/status", {}),
-    fetchApiResult("/api/pipeline/latest", { has_run: false, count: 0, items: [] })
+    fetchApiResult("/api/pipeline/latest", { has_run: false, count: 0, items: [] }),
+    fetchApiResult<{ data_quality?: MarketQuality }>("/api/market/overview", { data_quality: undefined })
   ]);
   const jobs = jobsRes.data.items ?? [];
   const issues = issuesRes.data.items ?? [];
@@ -89,6 +96,8 @@ export default async function DataCenterPage() {
   const failed = jobs.filter((job) => job.status === "failed").length;
   const latest = jobs[0];
   const marketProvider = systemRes.data.market_data_provider ?? "unknown";
+  const marketQuality = marketRes.data.data_quality;
+  const marketStateLabel: Record<string, string> = { healthy: "数据源正常", degraded: "部分数据降级", unavailable: "行情暂不可用", available: "快照可用", delayed: "历史收盘数据" };
   const rangeEnd = new Date();
   const rangeStart = new Date(rangeEnd);
   rangeStart.setDate(rangeStart.getDate() - 120);
@@ -115,6 +124,25 @@ export default async function DataCenterPage() {
         <article className="dataMetric"><span>执行成功</span><strong className="positive">{completed}</strong><small>已完成的同步任务</small></article>
         <article className="dataMetric"><span>执行失败</span><strong className={failed ? "negative" : ""}>{failed}</strong><small>需要关注的任务</small></article>
         <article className="dataMetric"><span>质量问题</span><strong className={issues.length ? "negative" : ""}>{issues.length}</strong><small>待排查的问题记录</small></article>
+      </section>
+
+      <section className="dataPanel marketHealthPanel">
+        <div className="dataPanelHeader">
+          <div><h2>市场行情源监控</h2><p>展示本次接口检查结果；采集时间不等于行情实际成交时间。</p></div>
+          <span className={`dataStatus ${marketQuality?.status === "healthy" ? "status-completed" : marketQuality?.status === "degraded" ? "status-partial" : "status-failed"}`}>{marketStateLabel[marketQuality?.status ?? "unavailable"] ?? "状态未知"}</span>
+        </div>
+        <div className="dataMetricGrid">
+          {(marketQuality?.markets ?? []).map((market) => (
+            <article className="dataMetric" key={market.key}>
+              <span>{market.label}</span>
+              <strong>{marketStateLabel[market.state] ?? market.state_label}</strong>
+              <small>来源：{market.source} · {market.record_count.toLocaleString("zh-CN")} 条</small>
+              {market.notice ? <small>{market.notice}</small> : null}
+            </article>
+          ))}
+          {!marketQuality?.markets?.length ? <p className="dataEmpty">当前无法取得市场行情源状态，请检查行情接口连接。</p> : null}
+        </div>
+        <div className="dataPanelFoot">{marketQuality?.timestamp_semantics ?? "状态暂不可读取。"} 检查时间：{marketQuality?.checked_at ? new Date(marketQuality.checked_at).toLocaleString("zh-CN") : "暂无"}</div>
       </section>
 
       <section className="dataCenterColumns">
