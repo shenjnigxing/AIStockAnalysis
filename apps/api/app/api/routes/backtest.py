@@ -6,9 +6,10 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app import container
 from app.api.deps import get_uow
-from app.schemas.backtest import BacktestCompareRequest, BacktestRunRequest
+from app.schemas.backtest import BacktestCompareRequest, BacktestRunRequest, WalkForwardRunRequest
 from stock_common.json_utils import loads_json
 from stock_db.repositories.unit_of_work import UnitOfWork
+from strategy_core.strategy_service import StrategyService
 
 router = APIRouter()
 
@@ -17,6 +18,23 @@ router = APIRouter()
 def run_backtest(payload: BacktestRunRequest, uow: UnitOfWork = Depends(get_uow)) -> dict:
     job = container.backtest(uow).run(payload.model_dump())
     return {"job_id": job.id, "status": job.status}
+
+
+@router.post("/walk-forward/run")
+def run_walk_forward(
+    payload: WalkForwardRunRequest, uow: UnitOfWork = Depends(get_uow)
+) -> dict:
+    report = container.walk_forward_backtest(uow).run(payload.model_dump())
+    status = "passed" if report.get("promotion_eligible") is True else "failed"
+    strategy = StrategyService(uow).set_validation_status(
+        payload.strategy_key, status, report
+    )
+    return {
+        "strategy_key": payload.strategy_key,
+        "validation_status": strategy.validation_status if strategy else "not_found",
+        "promotion_eligible": report.get("promotion_eligible", False),
+        "report": report,
+    }
 
 
 @router.get("/jobs")
