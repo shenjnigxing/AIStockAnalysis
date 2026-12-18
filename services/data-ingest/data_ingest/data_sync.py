@@ -50,26 +50,6 @@ def _validate_ohlc_row(row: dict[str, Any]) -> bool:
         return False
     if values["volume"] < 0 or values["amount"] < 0:
         return False
-    if row.get("is_suspended") not in (None, True, False):
-        return False
-    limit_up = row.get("limit_up_price")
-    limit_down = row.get("limit_down_price")
-    if (limit_up is None) != (limit_down is None):
-        return False
-    if limit_up is not None and limit_down is not None:
-        try:
-            limit_up_value = float(limit_up)
-            limit_down_value = float(limit_down)
-        except (TypeError, ValueError):
-            return False
-        if not math.isfinite(limit_up_value) or not math.isfinite(limit_down_value):
-            return False
-        if limit_down_value <= 0 or limit_up_value <= limit_down_value:
-            return False
-        if row.get("limit_rule_source", "unknown") == "unknown":
-            return False
-        if row.get("limit_rule_version", "unknown") == "unknown":
-            return False
     return True
 
 
@@ -85,6 +65,56 @@ def _coerce_trade_date(value: Any) -> date | None:
         except ValueError:
             return None
     return None
+
+
+def _normalise_execution_metadata(row: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+    """Keep only explicit, internally consistent execution metadata.
+
+    Missing or malformed limit data does not invalidate an otherwise valid
+    OHLC candle; it makes that session ineligible for simulated fills.
+    """
+    suspension = row.get("is_suspended")
+    if suspension not in (None, True, False):
+        suspension = None
+
+    raw_up = row.get("limit_up_price")
+    raw_down = row.get("limit_down_price")
+    supplied = any(value is not None for value in (raw_up, raw_down, row.get("is_suspended")))
+    source = str(row.get("limit_rule_source", "unknown") or "unknown")
+    version = str(row.get("limit_rule_version", "unknown") or "unknown")
+
+    try:
+        limit_up = float(raw_up) if raw_up is not None else None
+        limit_down = float(raw_down) if raw_down is not None else None
+    except (TypeError, ValueError):
+        limit_up = limit_down = None
+
+    limits_valid = (
+        limit_up is not None
+        and limit_down is not None
+        and math.isfinite(limit_up)
+        and math.isfinite(limit_down)
+        and limit_down > 0
+        and limit_up > limit_down
+        and source != "unknown"
+        and version != "unknown"
+    )
+    if not limits_valid:
+        return ({
+            "is_suspended": suspension,
+            "limit_up_price": None,
+            "limit_down_price": None,
+            "limit_rule_source": "unknown",
+            "limit_rule_version": "unknown",
+        }, supplied)
+
+    return ({
+        "is_suspended": suspension,
+        "limit_up_price": limit_up,
+        "limit_down_price": limit_down,
+        "limit_rule_source": source,
+        "limit_rule_version": version,
+    }, False)
 
 
 class DataSyncService:
@@ -269,6 +299,13 @@ class DataSyncService:
                             detail=f"date={trade_date.isoformat()}",
                         )
                         continue
+                    execution_metadata, metadata_unverified = _normalise_execution_metadata(row)
+                    if metadata_unverified:
+                        self.uow.data_quality_issues.add(
+                            issue_type="execution_constraints_unknown",
+                            symbol=symbol,
+                            detail=f"date={trade_date.isoformat()}; OHLC retained; simulated execution restricted",
+                        )
                     rows.append({
                         **row,
                         "trade_date": trade_date,
@@ -277,11 +314,7 @@ class DataSyncService:
                         # The normal daily endpoints request adjust="" (raw/unadjusted).
                         "adjustment_basis": "raw",
                         "ingested_at": ingested_at,
-                        "is_suspended": row.get("is_suspended"),
-                        "limit_up_price": row.get("limit_up_price"),
-                        "limit_down_price": row.get("limit_down_price"),
-                        "limit_rule_source": row.get("limit_rule_source", "unknown"),
-                        "limit_rule_version": row.get("limit_rule_version", "unknown"),
+                        **execution_metadata,
                     })
 
                 # Reject the entire symbol batch when any row is malformed; do not
