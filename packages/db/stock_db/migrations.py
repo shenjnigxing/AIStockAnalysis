@@ -187,6 +187,14 @@ MIGRATIONS: tuple[Migration, ...] = (
             "ALTER TABLE daily_bars ADD COLUMN limit_rule_source VARCHAR(32) NOT NULL DEFAULT 'unknown'",
             "ALTER TABLE daily_bars ADD COLUMN limit_rule_version VARCHAR(32) NOT NULL DEFAULT 'unknown'",
         ),
+    ),,
+    Migration(
+        13,
+        "add_strategy_validation_promotion_gate",
+        (
+            "ALTER TABLE strategy_definitions ADD COLUMN validation_status VARCHAR(16) NOT NULL DEFAULT 'disabled'",
+            "ALTER TABLE strategy_definitions ADD COLUMN validation_report_json TEXT NOT NULL DEFAULT '{}'",
+        ),
     ),
 )
 
