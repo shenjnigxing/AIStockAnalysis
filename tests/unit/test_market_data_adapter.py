@@ -20,6 +20,7 @@ from data_ingest.market_data import (
     UPSTREAM_PRIORITY,
     AkshareMarketDataAdapter,
     _resolve,
+    _to_optional_bool,
     market_prefix,
 )
 from stock_config.settings import settings
@@ -62,6 +63,9 @@ def _em_daily_frame() -> pd.DataFrame:
                 "最低": 9.5,
                 "成交量": 1000.0,
                 "成交额": 10500.0,
+                "涨停价": 11.55,
+                "跌停价": 9.45,
+                "是否停牌": "否",
             },
             {
                 "日期": "2024-01-03",
@@ -71,6 +75,9 @@ def _em_daily_frame() -> pd.DataFrame:
                 "最低": 10.1,
                 "成交量": 1200.0,
                 "成交额": 12240.0,
+                "涨停价": 11.55,
+                "跌停价": 9.45,
+                "是否停牌": "否",
             },
         ]
     )
@@ -164,6 +171,29 @@ def test_daily_bars_normalise_the_eastmoney_columns(
     assert rows[0]["high"] == 11.0
     assert rows[0]["trade_date"] == date(2024, 1, 2)
     assert adapter.upstream_usage["daily"] == "eastmoney"
+    assert rows[0]["limit_up_price"] == pytest.approx(11.55)
+    assert rows[0]["limit_down_price"] == pytest.approx(9.45)
+    assert rows[0]["is_suspended"] is False
+    assert rows[0]["limit_rule_source"] == "eastmoney"
+    assert rows[0]["limit_rule_version"] == "upstream_band_fields_v1"
+
+
+def test_daily_bars_without_constraint_metadata_remain_unverified(
+    monkeypatch: pytest.MonkeyPatch, real_provider: None
+) -> None:
+    module = _fake_akshare(stock_zh_a_hist_sina=lambda **_: _sina_daily_frame())
+    rows = _adapter(monkeypatch, module).fetch_daily_bars("000001", date(2024, 1, 1), date(2024, 1, 5))
+    assert rows[0]["is_suspended"] is None
+    assert rows[0]["limit_up_price"] is None
+    assert rows[0]["limit_down_price"] is None
+    assert rows[0]["limit_rule_source"] == "unknown"
+
+
+def test_suspension_flag_parser_preserves_unknown_values() -> None:
+    assert _to_optional_bool("停牌") is True
+    assert _to_optional_bool("正常") is False
+    assert _to_optional_bool("未确认") is None
+    assert _to_optional_bool(None) is None
 
 
 def test_every_upstream_failing_raises_with_diagnostics(
