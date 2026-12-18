@@ -23,15 +23,22 @@ const actionLabels: Record<string, string> = {
 };
 
 function riskTagLabel(tag: string): string {
+  const normalized = tag.trim().toLowerCase().replace(/[\s-]+/g, "_");
   const labels: Record<string, string> = {
-    leader_volatility: "龙头股波动较大", weak_volume: "成交量偏弱，量能不足",
-    high_daily_range: "日内振幅偏高", low_turnover: "成交额偏低，流动性需留意",
-    short_term_overheat: "短期涨幅过快", high_ma_deviation: "偏离20日均线较远"
+    leader_volatility: "龙头股价格波动较大，短期回撤风险较高",
+    weak_volume: "成交量偏弱，买卖双方参与度不足",
+    late_trend_risk: "趋势已运行一段时间，追高后回撤风险增加",
+    high_daily_range: "日内振幅偏高，价格波动较大",
+    low_turnover: "成交额偏低，买卖可能不够顺畅",
+    short_term_overheat: "短期涨幅过快，存在获利回吐压力",
+    high_ma_deviation: "股价明显偏离20日均线，回归风险增加",
+    insufficient_history: "可用历史数据不足，判断可靠性有限",
+    low_liquidity: "流动性偏低，买卖价差和成交冲击需留意"
   };
-  if (labels[tag]) return labels[tag];
-  const volatility = tag.match(/^volatility[_:](\d+(?:\.\d+)?)$/);
-  if (volatility) return `波动率指标偏高（${volatility[1]}）`;
-  return tag.replaceAll("_", " ");
+  if (labels[normalized]) return labels[normalized];
+  const volatility = normalized.match(/^volatility[_:](\d+(?:\.\d+)?)$/);
+  if (volatility) return \`波动率指标为 \${volatility[1]}，数值越高代表近期价格起伏越大\`;
+  return "存在其他风险因素，建议结合具体指标和历史走势核验";
 }
 
 function asList(value: unknown): string[] {
