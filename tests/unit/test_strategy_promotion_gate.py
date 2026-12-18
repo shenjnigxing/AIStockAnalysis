@@ -1,9 +1,13 @@
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
+import pytest
 
 from stock_db.base import Base
 from stock_db.models import StrategyDefinition
 from stock_db.repositories.strategy import StrategyDefinitionRepository
+from stock_db.repositories.unit_of_work import UnitOfWork
+from strategy_core.strategy_service import StrategyService
+from recommendation_core.recommendation import RecommendationService
 from strategy_core.promotion import has_promoted_hit, validation_report_issue
 
 
@@ -85,3 +89,32 @@ def test_unpromoted_hit_cannot_qualify_for_recommendation():
     assert has_promoted_hit({"strategy_a"}, {"strategy_a"})
     assert not has_promoted_hit({"strategy_a"}, {"strategy_b"})
     assert not has_promoted_hit(set(), {"strategy_a"})
+
+
+def test_strategy_definitions_start_disabled_and_can_only_be_promoted_with_valid_report():
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        uow = UnitOfWork(session)
+        service = StrategyService(uow)
+        definitions = service.list_definitions()
+        assert definitions
+        assert all(item.validation_status == "disabled" for item in definitions)
+
+        with pytest.raises(ValueError, match="至少3折"):
+            service.set_validation_status("platform_breakout", "passed", {"fold_count": 1})
+
+        promoted = service.set_validation_status("platform_breakout", "passed", _valid_report())
+        assert promoted is not None
+        assert promoted.validation_status == "passed"
+        assert "platform_breakout" in uow.strategy_definitions.enabled_keys()
+    engine.dispose()
+
+
+def test_recommendation_service_does_not_fallback_when_registry_is_unseeded():
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        service = RecommendationService(UnitOfWork(session))
+        assert service._enabled_strategy_keys() == []
+    engine.dispose()
