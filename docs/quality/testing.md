@@ -43,6 +43,9 @@ CI 当前没有自动运行 Playwright、外网行情验收或真实券商测试
 - OHLC NaN / Inf / 非正数 / 区间错；
 - 重复日期；
 - 已知交易日历开市日缺失；
+- PIT 快照重复写入幂等、冲突写入拒绝；
+- PIT source_as_of_date 与 trade_date 不一致；
+- 事件 as-of 查询排除未来/发布时间缺失记录；
 - 失败不能推进 checkpoint；
 - provider 隔离和上游来源记录；
 - 执行限制元数据缺失时保留 OHLC 但禁止回测成交。
@@ -52,7 +55,13 @@ CI 当前没有自动运行 Playwright、外网行情验收或真实券商测试
 - 日线不足、过期、排序错误；
 - 风险标签中文化；
 - 日振幅窗口一致；
-- 核心战法 hit 准入；\n- 未通过 Walk-forward + sealed holdout 的策略不得参与推荐加权；\n- validation_status 缺失或非 passed 时 fail closed；\n- 推荐候选必须命中至少一项已晋级策略；
+- 核心战法 hit 准入；
+- 未通过 Walk-forward + sealed holdout 的策略不得参与推荐加权；
+- validation_status 缺失或非 passed 时 fail closed；
+- 推荐候选必须命中至少一项已晋级策略；
+- 方案评分低于 60 分或合格标的少于 2 只时不生成榜单；
+- PIT 股票池缺少交易日快照时 coverage=insufficient，不从当前 StockMaster 回填；
+- 事件发布时间缺失或晚于决策时点时不进入 as-of 查询；
 - 缺少行业/市值/事件数据不伪造方案结果；
 - LLM 缺 key、超时、无效 JSON 回退。
 
