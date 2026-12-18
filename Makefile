@@ -41,7 +41,7 @@ build-web:
 	cd $(WEB_DIR) && npm run build
 
 dev-api:
-	cd $(API_DIR) && $(PYTHON) -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+	cd $(API_DIR) && $(PYTHON) dev_server.py
 
 dev-web:
 	cd $(WEB_DIR) && npm run dev
