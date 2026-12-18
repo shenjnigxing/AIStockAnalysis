@@ -1,5 +1,12 @@
-from fastapi import APIRouter
+"""API router registry.
 
+Every /api endpoint is registered here. The optional API token dependency is
+attached once, at the root router.
+"""
+
+from fastapi import APIRouter, Depends
+
+from app.api.deps import require_api_token
 from app.api.routes.admin import router as admin_router
 from app.api.routes.backtest import router as backtest_router
 from app.api.routes.candidates import router as candidates_router
@@ -7,6 +14,7 @@ from app.api.routes.data import router as data_router
 from app.api.routes.init import router as init_router
 from app.api.routes.live import router as live_router
 from app.api.routes.notifications import router as notification_router
+from app.api.routes.pipeline import router as pipeline_router
 from app.api.routes.paper import router as paper_router
 from app.api.routes.recommendation import router as recommendation_router
 from app.api.routes.replay import router as replay_router
@@ -16,7 +24,7 @@ from app.api.routes.settings import router as settings_router
 from app.api.routes.strategy import router as strategy_router
 from app.api.routes.system import router as system_router
 
-api_router = APIRouter()
+api_router = APIRouter(dependencies=[Depends(require_api_token)])
 api_router.include_router(system_router, prefix="/api/system", tags=["system"])
 api_router.include_router(data_router, prefix="/api/data", tags=["data"])
 api_router.include_router(init_router, prefix="/api/init", tags=["init"])
@@ -32,3 +40,4 @@ api_router.include_router(notification_router, prefix="/api/notifications", tags
 api_router.include_router(settings_router, prefix="/api/settings", tags=["settings"])
 api_router.include_router(replay_router, prefix="/api/replay", tags=["replay"])
 api_router.include_router(admin_router, prefix="/api/admin", tags=["admin"])
+api_router.include_router(pipeline_router, prefix="/api/pipeline", tags=["pipeline"])

@@ -1,0 +1,25 @@
+"""Request models for the backtest centre."""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+
+class BacktestRunRequest(BaseModel):
+    name: str = ""
+    type: str = Field(default="strategy", pattern="^(strategy|recommendation|compare)$")
+    symbol: str = Field(default="000001", max_length=16)
+    start_date: str | None = None
+    end_date: str | None = None
+    initial_cash: float = Field(default=1_000_000, gt=0)
+    position_limit: float = Field(default=0.3, ge=0.01, le=1.0)
+    commission: float = Field(default=0.0003, ge=0, le=0.01)
+    stamp_tax: float = Field(default=0.001, ge=0, le=0.01)
+    slippage: float = Field(default=0.0008, ge=0, le=0.05)
+    stop_loss: float = Field(default=0.06, gt=0, le=0.5)
+    take_profit: float = Field(default=0.14, gt=0, le=1.0)
+
+
+class BacktestCompareRequest(BaseModel):
+    left_job_id: int
+    right_job_id: int

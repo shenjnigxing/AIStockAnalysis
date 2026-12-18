@@ -1,67 +1,80 @@
-import json
+"""Backtest centre endpoints."""
+
+from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
 
-from app.api.deps import get_db
-from app.services.backtest import BacktestService
+from app import container
+from app.api.deps import get_uow
+from app.schemas.backtest import BacktestCompareRequest, BacktestRunRequest
+from stock_common.json_utils import loads_json
+from stock_db.repositories.unit_of_work import UnitOfWork
 
 router = APIRouter()
 
 
 @router.post("/run")
-def run_backtest(payload: dict, db: Session = Depends(get_db)) -> dict:
-    service = BacktestService(db)
-    try:
-        job = service.run(payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+def run_backtest(payload: BacktestRunRequest, uow: UnitOfWork = Depends(get_uow)) -> dict:
+    job = container.backtest(uow).run(payload.model_dump())
     return {"job_id": job.id, "status": job.status}
 
 
 @router.get("/jobs")
-def backtest_jobs(db: Session = Depends(get_db)) -> dict:
-    rows = BacktestService(db).jobs()
-    return {"items": [{"job_id": j.id, "name": j.name, "status": j.status, "type": j.job_type} for j in rows]}
+def backtest_jobs(uow: UnitOfWork = Depends(get_uow)) -> dict:
+    rows = container.backtest(uow).jobs()
+    return {
+        "items": [
+            {"job_id": row.id, "name": row.name, "status": row.status, "type": row.job_type}
+            for row in rows
+        ]
+    }
 
 
 @router.get("/report/{job_id}")
-def backtest_report(job_id: int, db: Session = Depends(get_db)) -> dict:
-    row = BacktestService(db).report(job_id)
+def backtest_report(job_id: int, uow: UnitOfWork = Depends(get_uow)) -> dict:
+    row = container.backtest(uow).report(job_id)
     if row is None:
         raise HTTPException(status_code=404, detail="job not found")
-    return {"job_id": job_id, "metrics": json.loads(row.metrics_json)}
+    return {"job_id": job_id, "metrics": loads_json(row.metrics_json)}
 
 
 @router.get("/report/{job_id}/detail")
-def backtest_report_detail(job_id: int, db: Session = Depends(get_db)) -> dict:
-    detail = BacktestService(db).report_detail(job_id)
+def backtest_report_detail(job_id: int, uow: UnitOfWork = Depends(get_uow)) -> dict:
+    detail = container.backtest(uow).report_detail(job_id)
     if detail is None:
         raise HTTPException(status_code=404, detail="job not found")
     return {"job_id": job_id, **detail}
 
 
 @router.get("/trades/{job_id}")
-def backtest_trades(job_id: int, db: Session = Depends(get_db)) -> dict:
-    rows = BacktestService(db).trades(job_id)
-    return {"items": [{"symbol": t.symbol, "side": t.side, "price": t.price, "quantity": t.quantity} for t in rows]}
+def backtest_trades(job_id: int, uow: UnitOfWork = Depends(get_uow)) -> dict:
+    rows = container.backtest(uow).trades(job_id)
+    return {
+        "items": [
+            {"symbol": row.symbol, "side": row.side, "price": row.price, "quantity": row.quantity}
+            for row in rows
+        ]
+    }
 
 
 @router.get("/equity/{job_id}")
-def backtest_equity(job_id: int, db: Session = Depends(get_db)) -> dict:
-    rows = BacktestService(db).equity(job_id)
-    return {"items": [{"point_time": e.point_time.isoformat(), "equity": e.equity} for e in rows]}
+def backtest_equity(job_id: int, uow: UnitOfWork = Depends(get_uow)) -> dict:
+    rows = container.backtest(uow).equity(job_id)
+    return {
+        "items": [
+            {"point_time": row.point_time.isoformat(), "equity": row.equity} for row in rows
+        ]
+    }
 
 
 @router.post("/compare")
-def backtest_compare(payload: dict, db: Session = Depends(get_db)) -> dict:
-    left = payload.get("left_job_id")
-    right = payload.get("right_job_id")
-    service = BacktestService(db)
-    left_report = service.report(left)
-    right_report = service.report(right)
+def backtest_compare(payload: BacktestCompareRequest, uow: UnitOfWork = Depends(get_uow)) -> dict:
+    service = container.backtest(uow)
+    left_report = service.report(payload.left_job_id)
+    right_report = service.report(payload.right_job_id)
     if left_report is None or right_report is None:
         raise HTTPException(status_code=404, detail="report not found")
-    l = json.loads(left_report.metrics_json)
-    r = json.loads(right_report.metrics_json)
-    return {"left": l, "right": r}
+    return {
+        "left": loads_json(left_report.metrics_json),
+        "right": loads_json(right_report.metrics_json),
+    }

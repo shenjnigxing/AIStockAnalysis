@@ -1,82 +1,128 @@
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+"""Live trading endpoints."""
 
-from app.api.deps import get_db
-from app.services.live_trading import LiveTradingService
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException
+
+from app import container
+from app.api.deps import get_uow
+from app.schemas.trading import OrderRequest
+from stock_db.repositories.unit_of_work import UnitOfWork
 
 router = APIRouter()
 
 
 @router.post("/order/preview")
-def live_preview(payload: dict, db: Session = Depends(get_db)) -> dict:
-    row = LiveTradingService(db).preview(
-        symbol=payload["symbol"],
-        side=payload["side"],
-        price=float(payload["price"]),
-        quantity=int(payload["quantity"]),
-        recommendation_level=payload.get("recommendation_level", "C"),
-        manual_ack=bool(payload.get("manual_ack", False)),
-        auto_submit=bool(payload.get("auto_submit", False)),
+def live_preview(payload: OrderRequest, uow: UnitOfWork = Depends(get_uow)) -> dict:
+    row = container.live(uow).preview(
+        symbol=payload.symbol,
+        side=payload.side,
+        price=payload.price,
+        quantity=payload.quantity,
+        recommendation_level=payload.recommendation_level,
+        manual_ack=payload.manual_ack,
+        auto_submit=payload.auto_submit,
+        strategy_key=payload.strategy_key,
     )
     return {"preview_id": row.id, "decision": row.decision, "summary": row.summary}
 
 
 @router.post("/order")
-def live_place(payload: dict, db: Session = Depends(get_db)) -> dict:
-    row = LiveTradingService(db).place(
-        symbol=payload["symbol"],
-        side=payload["side"],
-        price=float(payload["price"]),
-        quantity=int(payload["quantity"]),
-        recommendation_level=payload.get("recommendation_level", "C"),
-        manual_ack=bool(payload.get("manual_ack", False)),
-        auto_submit=bool(payload.get("auto_submit", False)),
+def live_place(payload: OrderRequest, uow: UnitOfWork = Depends(get_uow)) -> dict:
+    row = container.live(uow).place(
+        symbol=payload.symbol,
+        side=payload.side,
+        price=payload.price,
+        quantity=payload.quantity,
+        recommendation_level=payload.recommendation_level,
+        manual_ack=payload.manual_ack,
+        auto_submit=payload.auto_submit,
+        strategy_key=payload.strategy_key,
     )
     return {"order_id": row.id, "status": row.status}
 
 
 @router.post("/order/{order_id}/cancel")
-def live_cancel(order_id: int, db: Session = Depends(get_db)) -> dict:
-    row = LiveTradingService(db).cancel(order_id)
+def live_cancel(order_id: int, uow: UnitOfWork = Depends(get_uow)) -> dict:
+    row = container.live(uow).cancel(order_id)
     if row is None:
         raise HTTPException(status_code=404, detail="order not found")
     return {"order_id": row.id, "status": row.status}
 
 
 @router.get("/orders")
-def live_orders(db: Session = Depends(get_db)) -> dict:
-    rows = LiveTradingService(db).orders()
-    return {"items": [{"order_id": o.id, "symbol": o.symbol, "side": o.side, "price": o.price, "quantity": o.quantity, "status": o.status} for o in rows]}
+def live_orders(uow: UnitOfWork = Depends(get_uow)) -> dict:
+    rows = container.live(uow).orders()
+    return {
+        "items": [
+            {
+                "order_id": row.id,
+                "symbol": row.symbol,
+                "side": row.side,
+                "price": row.price,
+                "quantity": row.quantity,
+                "status": row.status,
+            }
+            for row in rows
+        ]
+    }
 
 
 @router.get("/trades")
-def live_trades(db: Session = Depends(get_db)) -> dict:
-    rows = LiveTradingService(db).trades()
-    return {"items": [{"trade_id": t.id, "order_id": t.order_id, "symbol": t.symbol, "side": t.side, "price": t.price, "quantity": t.quantity} for t in rows]}
+def live_trades(uow: UnitOfWork = Depends(get_uow)) -> dict:
+    rows = container.live(uow).trades()
+    return {
+        "items": [
+            {
+                "trade_id": row.id,
+                "order_id": row.order_id,
+                "symbol": row.symbol,
+                "side": row.side,
+                "price": row.price,
+                "quantity": row.quantity,
+            }
+            for row in rows
+        ]
+    }
 
 
 @router.get("/positions")
-def live_positions(db: Session = Depends(get_db)) -> dict:
-    rows = LiveTradingService(db).positions()
-    return {"items": [{"symbol": p.symbol, "quantity": p.quantity, "avg_price": p.avg_price} for p in rows]}
+def live_positions(uow: UnitOfWork = Depends(get_uow)) -> dict:
+    rows = container.live(uow).positions()
+    return {
+        "items": [
+            {"symbol": row.symbol, "quantity": row.quantity, "avg_price": row.avg_price}
+            for row in rows
+        ]
+    }
 
 
 @router.get("/assets")
-def live_assets(db: Session = Depends(get_db)) -> dict:
-    rows = LiveTradingService(db).assets()
-    return {"items": [{"snapshot_time": a.snapshot_time.isoformat(), "cash": a.cash, "market_value": a.market_value, "total_assets": a.total_assets} for a in rows]}
+def live_assets(uow: UnitOfWork = Depends(get_uow)) -> dict:
+    rows = container.live(uow).assets()
+    return {
+        "items": [
+            {
+                "snapshot_time": row.snapshot_time.isoformat(),
+                "cash": row.cash,
+                "market_value": row.market_value,
+                "total_assets": row.total_assets,
+            }
+            for row in rows
+        ]
+    }
 
 
 @router.post("/sync/account")
-def live_sync(db: Session = Depends(get_db)) -> dict:
-    return LiveTradingService(db).sync_account()
+def live_sync(uow: UnitOfWork = Depends(get_uow)) -> dict:
+    return container.live(uow).sync_account()
 
 
 @router.get("/broker/status")
-def live_broker_status(db: Session = Depends(get_db)) -> dict:
-    return LiveTradingService(db).broker_status()
+def live_broker_status(uow: UnitOfWork = Depends(get_uow)) -> dict:
+    return container.live(uow).broker_status()
 
 
 @router.get("/broker/capabilities")
-def live_broker_capabilities(provider: str | None = None, db: Session = Depends(get_db)) -> dict:
-    return LiveTradingService(db).broker_capabilities(provider=provider)
+def live_broker_capabilities(provider: str | None = None, uow: UnitOfWork = Depends(get_uow)) -> dict:
+    return container.live(uow).broker_capabilities(provider=provider)

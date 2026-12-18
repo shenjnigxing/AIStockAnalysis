@@ -20,7 +20,9 @@ import {
   RuntimeHealth,
   ScreenerCandidate,
   SettingItem,
-  StrategyItem
+  StrategyItem,
+  PipelineLatest,
+  PipelineReport
 } from "./types";
 
 const API_BASE_URL = process.env.API_BASE_URL || "http://localhost:8000";
@@ -216,5 +218,42 @@ export async function fetchLiveBrokerCapabilities(provider?: string): Promise<Br
     provider: provider || "unknown",
     ready: false,
     supports: {}
+  });
+}
+
+export async function runResearchPipeline(payload: {
+  symbols?: string[];
+  market_state?: string;
+  llm_enabled?: boolean;
+  top_n?: number;
+  lookback_days?: number;
+}): Promise<{ data: PipelineReport | null; ok: boolean; error: string | null }> {
+  const controller = new AbortController();
+  // A real data sync can take minutes, so this call gets its own budget.
+  const timer = setTimeout(() => controller.abort(), 300000);
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/pipeline/run`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: controller.signal
+    });
+    if (!res.ok) {
+      return { data: null, ok: false, error: `http_${res.status}` };
+    }
+    return { data: (await res.json()) as PipelineReport, ok: true, error: null };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "unknown_error";
+    return { data: null, ok: false, error: message };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function fetchPipelineLatest(): Promise<PipelineLatest> {
+  return safeFetch<PipelineLatest>("/api/pipeline/latest", {
+    has_run: false,
+    count: 0,
+    items: []
   });
 }

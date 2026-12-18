@@ -1,26 +1,27 @@
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+"""Initialisation wizard endpoints."""
 
-from app.api.deps import get_db
-from app.services.system_ops import InitWizardService
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends
+
+from app import container
+from app.api.deps import get_uow
+from app.schemas.ops import InitStepRequest
+from stock_db.repositories.unit_of_work import UnitOfWork
 
 router = APIRouter()
 
 
 @router.get("/status")
-def init_status(db: Session = Depends(get_db)) -> dict:
-    return InitWizardService(db).status()
+def init_status(uow: UnitOfWork = Depends(get_uow)) -> dict:
+    return container.init_wizard(uow).status()
 
 
 @router.post("/run-step")
-def init_run_step(payload: dict, db: Session = Depends(get_db)) -> dict:
-    try:
-        return InitWizardService(db).run_step(payload["step"])
-    except ValueError:
-        raise HTTPException(status_code=400, detail="invalid step")
+def init_run_step(payload: InitStepRequest, uow: UnitOfWork = Depends(get_uow)) -> dict:
+    return container.init_wizard(uow).run_step(payload.step)
 
 
 @router.post("/finish")
-def init_finish(db: Session = Depends(get_db)) -> dict:
-    return InitWizardService(db).finish()
-
+def init_finish(uow: UnitOfWork = Depends(get_uow)) -> dict:
+    return container.init_wizard(uow).finish()

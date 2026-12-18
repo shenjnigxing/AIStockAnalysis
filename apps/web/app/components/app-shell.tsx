@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 type MenuItem = {
   href: string;
@@ -49,16 +50,6 @@ const menuGroups: MenuGroup[] = [
   }
 ];
 
-const toolActions: MenuItem[] = [
-  { href: "/risk-center", label: "风险总览", description: "进入风控中心" },
-  { href: "/scanner", label: "快速选股", description: "进入市场扫描器" },
-  { href: "/strategies", label: "战法评估", description: "进入战法中心" },
-  { href: "/data-center", label: "同步数据", description: "进入数据中心" },
-  { href: "/recommendations", label: "生成推荐", description: "运行推荐流水线" },
-  { href: "/paper-trading", label: "仿真下单", description: "进入仿真交易" },
-  { href: "/backtests", label: "执行回测", description: "进入回测中心" }
-];
-
 const allMenuItems = menuGroups.flatMap((group) => group.items);
 
 function isMenuActive(pathname: string, href: string): boolean {
@@ -74,6 +65,44 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
   const currentMenu = allMenuItems.find((item) => isMenuActive(pathname, item.href));
   const currentLabel = currentMenu?.label ?? "页面";
   const currentDescription = currentMenu?.description ?? "股票投研交易助手";
+
+  // The dropdown opens on hover and stays open while the pointer travels from
+  // the trigger into the panel. A click still toggles it for touch and
+  // keyboard users, and Escape closes it.
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const openMenu = useCallback((title: string) => {
+    if (closeTimer.current) {
+      clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+    setOpenGroup(title);
+  }, []);
+
+  const scheduleClose = useCallback(() => {
+    if (closeTimer.current) {
+      clearTimeout(closeTimer.current);
+    }
+    closeTimer.current = setTimeout(() => {
+      setOpenGroup(null);
+      closeTimer.current = null;
+    }, 180);
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpenGroup(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    setOpenGroup(null);
+  }, [pathname]);
 
   return (
     <div className={isBacktests ? "appShell backtestShell" : "appShell"}>
@@ -92,25 +121,40 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
         <nav className="topMenuBar" aria-label="主导航">
           {menuGroups.map((group) => {
             const groupActive = group.items.some((item) => isMenuActive(pathname, item.href));
+            const isOpen = openGroup === group.title;
             return (
-              <details key={group.title} className={`menuDropdown${groupActive ? " active" : ""}`}>
-                <summary className="menuTrigger">{group.title}</summary>
-                <div className="menuPanel">
+              <div
+                key={group.title}
+                className={`menuDropdown${groupActive ? " active" : ""}${isOpen ? " open" : ""}`}
+                onMouseEnter={() => openMenu(group.title)}
+                onMouseLeave={scheduleClose}
+              >
+                <button
+                  type="button"
+                  className="menuTrigger"
+                  aria-haspopup="true"
+                  aria-expanded={isOpen}
+                  onClick={() => (isOpen ? setOpenGroup(null) : openMenu(group.title))}
+                >
+                  {group.title}
+                  <span className="menuCaret" aria-hidden="true" />
+                </button>
+                <div className="menuPanel" role="menu">
                   {group.items.map((item) =>
                     isMenuActive(pathname, item.href) ? (
-                      <span key={item.href} className="menuPanelItem active" aria-current="page" title={item.description}>
+                      <span key={item.href} className="menuPanelItem active" role="menuitem" aria-current="page" title={item.description}>
                         <strong>{item.label}</strong>
                         <small>{item.description}</small>
                       </span>
                     ) : (
-                      <Link key={item.href} href={item.href} className="menuPanelItem" title={item.description}>
+                      <Link key={item.href} href={item.href} className="menuPanelItem" role="menuitem" title={item.description}>
                         <strong>{item.label}</strong>
                         <small>{item.description}</small>
                       </Link>
                     )
                   )}
                 </div>
-              </details>
+              </div>
             );
           })}
         </nav>

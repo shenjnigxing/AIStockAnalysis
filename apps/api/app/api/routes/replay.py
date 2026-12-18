@@ -1,23 +1,20 @@
-import json
+"""Replay centre endpoints."""
+
+from __future__ import annotations
+
 import csv
-from io import StringIO
+import json
 from datetime import date
+from io import StringIO
 
 from fastapi import APIRouter, Depends, Response
-from sqlalchemy.orm import Session
 
-from app.api.deps import get_db
-from app.services.system_ops import ReplayService
+from app import container
+from app.api.deps import get_uow
+from stock_common.json_utils import loads_json
+from stock_db.repositories.unit_of_work import UnitOfWork
 
 router = APIRouter()
-
-
-def _safe_loads(raw: str) -> dict:
-    try:
-        value = json.loads(raw)
-        return value if isinstance(value, dict) else {}
-    except json.JSONDecodeError:
-        return {}
 
 
 def _filter_rows(
@@ -31,7 +28,7 @@ def _filter_rows(
 ) -> list[dict]:
     items = []
     for row in rows:
-        record = _safe_loads(row.record_json)
+        record = loads_json(row.record_json, default={})
         source = str(record.get("source_type", ""))
         result = str(record.get("status", record.get("decision", "")))
         if source_type and source != source_type:
@@ -60,8 +57,8 @@ def _filter_rows(
 
 
 @router.get("/days")
-def replay_days(db: Session = Depends(get_db)) -> dict:
-    return {"items": ReplayService(db).days()}
+def replay_days(uow: UnitOfWork = Depends(get_uow)) -> dict:
+    return {"items": container.replay(uow).days()}
 
 
 @router.get("/day/{trade_date}")
@@ -72,9 +69,9 @@ def replay_day(
     outcome: str = "",
     symbol: str = "",
     strategy_key: str = "",
-    db: Session = Depends(get_db),
+    uow: UnitOfWork = Depends(get_uow),
 ) -> dict:
-    rows = ReplayService(db).by_day(date.fromisoformat(trade_date))
+    rows = container.replay(uow).by_day(date.fromisoformat(trade_date))
     items = _filter_rows(
         rows,
         source_type=source_type,
@@ -87,53 +84,58 @@ def replay_day(
 
 
 @router.get("/symbol/{symbol}")
-def replay_symbol(symbol: str, db: Session = Depends(get_db)) -> dict:
-    rows = ReplayService(db).by_symbol(symbol)
+def replay_symbol(symbol: str, uow: UnitOfWork = Depends(get_uow)) -> dict:
+    rows = container.replay(uow).by_symbol(symbol)
     return {
         "items": [
             {
-                "trade_date": r.trade_date.isoformat(),
-                "strategy_key": r.strategy_key,
-                "recommendation_level": r.recommendation_level,
-                "record_json": r.record_json,
-                "record": _safe_loads(r.record_json),
+                "trade_date": row.trade_date.isoformat(),
+                "strategy_key": row.strategy_key,
+                "recommendation_level": row.recommendation_level,
+                "record_json": row.record_json,
+                "record": loads_json(row.record_json, default={}),
             }
-            for r in rows
+            for row in rows
         ]
     }
 
 
 @router.get("/strategy/{strategy_key}")
-def replay_strategy(strategy_key: str, db: Session = Depends(get_db)) -> dict:
-    rows = ReplayService(db).by_strategy(strategy_key)
+def replay_strategy(strategy_key: str, uow: UnitOfWork = Depends(get_uow)) -> dict:
+    rows = container.replay(uow).by_strategy(strategy_key)
     return {
         "items": [
             {
-                "trade_date": r.trade_date.isoformat(),
-                "symbol": r.symbol,
-                "recommendation_level": r.recommendation_level,
-                "record_json": r.record_json,
-                "record": _safe_loads(r.record_json),
+                "trade_date": row.trade_date.isoformat(),
+                "symbol": row.symbol,
+                "recommendation_level": row.recommendation_level,
+                "record_json": row.record_json,
+                "record": loads_json(row.record_json, default={}),
             }
-            for r in rows
+            for row in rows
         ]
     }
 
 
 @router.get("/summary/{trade_date}")
-def replay_summary(trade_date: str, db: Session = Depends(get_db)) -> dict:
-    rows = ReplayService(db).by_day(date.fromisoformat(trade_date))
+def replay_summary(trade_date: str, uow: UnitOfWork = Depends(get_uow)) -> dict:
+    rows = container.replay(uow).by_day(date.fromisoformat(trade_date))
     by_source: dict[str, int] = {}
     by_level: dict[str, int] = {}
     by_outcome: dict[str, int] = {}
     for row in rows:
-        record = _safe_loads(row.record_json)
+        record = loads_json(row.record_json, default={})
         source = str(record.get("source_type", "unknown"))
         outcome = str(record.get("status", record.get("decision", "unknown")))
         by_source[source] = by_source.get(source, 0) + 1
         by_level[row.recommendation_level] = by_level.get(row.recommendation_level, 0) + 1
         by_outcome[outcome] = by_outcome.get(outcome, 0) + 1
-    return {"trade_date": trade_date, "by_source": by_source, "by_level": by_level, "by_outcome": by_outcome}
+    return {
+        "trade_date": trade_date,
+        "by_source": by_source,
+        "by_level": by_level,
+        "by_outcome": by_outcome,
+    }
 
 
 @router.get("/export/{trade_date}")
@@ -145,9 +147,9 @@ def replay_export(
     symbol: str = "",
     strategy_key: str = "",
     format: str = "csv",
-    db: Session = Depends(get_db),
+    uow: UnitOfWork = Depends(get_uow),
 ):
-    rows = ReplayService(db).by_day(date.fromisoformat(trade_date))
+    rows = container.replay(uow).by_day(date.fromisoformat(trade_date))
     items = _filter_rows(
         rows,
         source_type=source_type,
@@ -163,15 +165,7 @@ def replay_export(
     output = StringIO()
     writer = csv.writer(output)
     writer.writerow(
-        [
-            "trade_date",
-            "symbol",
-            "strategy_key",
-            "recommendation_level",
-            "source_type",
-            "outcome",
-            "record_json",
-        ]
+        ["trade_date", "symbol", "strategy_key", "recommendation_level", "source_type", "outcome", "record_json"]
     )
     for item in items:
         writer.writerow(

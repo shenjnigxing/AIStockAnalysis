@@ -8,6 +8,7 @@ from app.db.session import SessionLocal
 from app.main import app
 from app.services.data_sync import DataSyncService
 from app.services.adapters.market_data import AkshareMarketDataAdapter
+from stock_db.repositories.unit_of_work import UnitOfWork
 
 
 client = TestClient(app)
@@ -78,7 +79,7 @@ def test_module1_quality_issue_recorded_for_invalid_ohlc(monkeypatch) -> None:
 
     monkeypatch.setattr(AkshareMarketDataAdapter, "fetch_daily_bars", broken_daily_bars, raising=True)
     with SessionLocal() as db:
-        service = DataSyncService(db)
+        service = DataSyncService(UnitOfWork.for_session(db))
         job = service.sync_daily(symbols=["000001"], start_date=date(2026, 3, 28), end_date=date(2026, 3, 28))
         assert job.status == "completed"
 

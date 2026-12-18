@@ -1,21 +1,41 @@
-from datetime import datetime
+"""Live trading.
 
-from sqlalchemy import desc, select
-from sqlalchemy.orm import Session
+Live orders are never submitted before the risk engine has approved them and
+the caller has explicitly confirmed. The broker adapter owns the actual
+submission; this service owns the state machine and the audit trail.
+"""
 
-from app.db.models import BrokerSessionStatus, LiveAsset, LiveOrder, LivePosition, LiveTrade, OrderPreview
-from app.services.audit import write_audit
-from app.services.broker import get_broker
-from app.services.replay_link import append_replay_record
-from app.services.risk import RiskService
+from __future__ import annotations
+
+from stock_common.clock import utcnow
+from stock_db.models import (
+    BrokerSessionStatus,
+    LiveAsset,
+    LiveOrder,
+    LivePosition,
+    LiveTrade,
+    OrderPreview,
+)
+from stock_db.repositories.unit_of_work import UnitOfWork
+from stock_logger.audit import write_audit
+from broker_adapter_core.broker import get_broker
+from risk_core.risk import RiskService
 
 
 class LiveTradingService:
-    def __init__(self, db: Session) -> None:
-        self.db = db
-        self.broker = get_broker()
-        self.risk = RiskService(db)
+    """Preview, submit and track live orders through a broker adapter."""
 
+    def __init__(self, uow: UnitOfWork) -> None:
+        self.uow = uow
+        self.broker = get_broker()
+        self.risk = RiskService(uow)
+
+    def _audit(self, action: str, detail: str) -> None:
+        write_audit(self.uow.audit_logs, action=action, detail=detail)
+
+    # ------------------------------------------------------------------
+    # preview
+    # ------------------------------------------------------------------
     def preview(
         self,
         symbol: str,
@@ -25,6 +45,7 @@ class LiveTradingService:
         recommendation_level: str = "C",
         manual_ack: bool = False,
         auto_submit: bool = False,
+        strategy_key: str = "",
     ) -> OrderPreview:
         risk = self.risk.evaluate_order(
             symbol,
@@ -35,8 +56,11 @@ class LiveTradingService:
             channel="live",
             manual_ack=manual_ack,
             auto_submit=auto_submit,
+            strategy_key=strategy_key,
         )
-        broker_preview = self.broker.preview_order({"symbol": symbol, "side": side, "price": price, "quantity": quantity})
+        broker_preview = self.broker.preview_order(
+            {"symbol": symbol, "side": side, "price": price, "quantity": quantity}
+        )
         summary = f"{risk['summary']}; broker={broker_preview.get('status', 'unknown')}"
         preview = OrderPreview(
             symbol=symbol,
@@ -46,19 +70,19 @@ class LiveTradingService:
             decision=risk["decision"],
             summary=summary,
         )
-        self.db.add(preview)
-        write_audit(
-            self.db,
-            action="live.preview",
-            detail=(
-                f"symbol={symbol}; side={side}; price={price}; quantity={quantity}; "
-                f"decision={preview.decision}; manual_ack={manual_ack}; auto_submit={auto_submit}"
-            ),
+        self.uow.session.add(preview)
+        self._audit(
+            "live.preview",
+            f"symbol={symbol}; side={side}; price={price}; quantity={quantity}; "
+            f"decision={preview.decision}; manual_ack={manual_ack}; auto_submit={auto_submit}",
         )
-        self.db.commit()
-        self.db.refresh(preview)
+        self.uow.commit()
+        self.uow.refresh(preview)
         return preview
 
+    # ------------------------------------------------------------------
+    # place
+    # ------------------------------------------------------------------
     def place(
         self,
         symbol: str,
@@ -68,6 +92,7 @@ class LiveTradingService:
         recommendation_level: str = "C",
         manual_ack: bool = False,
         auto_submit: bool = False,
+        strategy_key: str = "",
     ) -> LiveOrder:
         preview = self.preview(
             symbol,
@@ -77,70 +102,46 @@ class LiveTradingService:
             recommendation_level=recommendation_level,
             manual_ack=manual_ack,
             auto_submit=auto_submit,
+            strategy_key=strategy_key,
         )
-        order = LiveOrder(symbol=symbol, side=side.lower(), price=price, quantity=quantity, status="previewed")
-        self.db.add(order)
-        self.db.flush()
+        order = LiveOrder(
+            symbol=symbol,
+            side=side.lower(),
+            price=price,
+            quantity=quantity,
+            status="previewed",
+        )
+        self.uow.session.add(order)
+        self.uow.flush()
+
         if preview.decision == "reject":
             order.status = "rejected"
-            append_replay_record(
-                self.db,
-                symbol=symbol,
-                strategy_key="",
-                recommendation_level=recommendation_level,
-                source_type="live_order",
-                payload={
-                    "order_id": order.id,
-                    "status": order.status,
-                    "side": side.lower(),
-                    "price": price,
-                    "quantity": quantity,
-                    "manual_ack": manual_ack,
-                    "auto_submit": auto_submit,
-                    "is_paper": False,
-                    "is_live": True,
-                },
-            )
-            write_audit(self.db, action="live.place", detail=f"order_id={order.id}; rejected_by_preview=true")
-            self.db.commit()
-            self.db.refresh(order)
-            return order
-        if preview.decision == "manual_review_required":
+        elif preview.decision == "manual_review_required":
+            # A manual review is required: the order stays parked and is never
+            # submitted to the broker.
             order.status = "previewed"
-            append_replay_record(
-                self.db,
-                symbol=symbol,
-                strategy_key="",
-                recommendation_level=recommendation_level,
-                source_type="live_order",
-                payload={
-                    "order_id": order.id,
-                    "status": order.status,
-                    "side": side.lower(),
-                    "price": price,
-                    "quantity": quantity,
-                    "manual_ack": manual_ack,
-                    "auto_submit": auto_submit,
-                    "is_paper": False,
-                    "is_live": True,
-                },
+        else:
+            broker_result = self.broker.place_order(
+                {"symbol": symbol, "side": side, "price": price, "quantity": quantity}
             )
-            write_audit(self.db, action="live.place", detail=f"order_id={order.id}; manual_review_required=true")
-            self.db.commit()
-            self.db.refresh(order)
-            return order
+            order.status = broker_result.status
+            order.broker_order_id = broker_result.broker_order_id
+            if order.status == "filled":
+                self.uow.session.add(
+                    LiveTrade(
+                        order_id=order.id,
+                        symbol=symbol,
+                        side=side.lower(),
+                        price=price,
+                        quantity=quantity,
+                        trade_time=utcnow(),
+                    )
+                )
+                self._update_position(symbol, side.lower(), price, quantity)
 
-        broker_result = self.broker.place_order({"symbol": symbol, "side": side, "price": price, "quantity": quantity})
-        order.status = broker_result.status
-        if order.status == "accepted":
-            order.status = "filled"
-            trade = LiveTrade(order_id=order.id, symbol=symbol, side=side.lower(), price=price, quantity=quantity)
-            self.db.add(trade)
-            self._update_position(symbol, side.lower(), price, quantity)
-        append_replay_record(
-            self.db,
+        self.uow.replay_records.append(
             symbol=symbol,
-            strategy_key="",
+            strategy_key=strategy_key,
             recommendation_level=recommendation_level,
             source_type="live_order",
             payload={
@@ -155,78 +156,88 @@ class LiveTradingService:
                 "is_live": True,
             },
         )
-        write_audit(self.db, action="live.place", detail=f"order_id={order.id}; final_status={order.status}")
-        self.db.commit()
-        self.db.refresh(order)
+        self._audit("live.place", f"order_id={order.id}; final_status={order.status}")
+        self.uow.commit()
+        self.uow.refresh(order)
         return order
 
     def _update_position(self, symbol: str, side: str, price: float, quantity: int) -> None:
-        position = self.db.scalar(select(LivePosition).where(LivePosition.symbol == symbol))
+        position = self.uow.live_positions.get(symbol)
         if position is None:
             position = LivePosition(symbol=symbol, quantity=0, avg_price=0)
-            self.db.add(position)
-            self.db.flush()
+            self.uow.session.add(position)
+            self.uow.flush()
 
         if side == "buy":
             new_qty = position.quantity + quantity
-            position.avg_price = (position.avg_price * position.quantity + price * quantity) / max(new_qty, 1)
+            position.avg_price = (
+                position.avg_price * position.quantity + price * quantity
+            ) / max(new_qty, 1)
             position.quantity = new_qty
         else:
             position.quantity = max(0, position.quantity - quantity)
             if position.quantity == 0:
                 position.avg_price = 0
-        position.updated_at = datetime.utcnow()
+        position.updated_at = utcnow()
 
     def cancel(self, order_id: int) -> LiveOrder | None:
-        order = self.db.get(LiveOrder, order_id)
+        order = self.uow.live_orders.get(order_id)
         if order is None:
             return None
-        if order.status in {"filled", "cancelled", "rejected"}:
+        if order.status in {"filled", "cancelled", "rejected", "expired"}:
             return order
-        self.broker.cancel_order(str(order.id))
+        self.broker.cancel_order(order.broker_order_id or str(order.id))
         order.status = "cancelled"
-        order.updated_at = datetime.utcnow()
-        write_audit(self.db, action="live.cancel", detail=f"order_id={order.id}; status=cancelled")
-        self.db.commit()
-        self.db.refresh(order)
+        order.updated_at = utcnow()
+        self._audit("live.cancel", f"order_id={order_id}; status=cancelled")
+        self.uow.commit()
+        self.uow.refresh(order)
         return order
 
+    # ------------------------------------------------------------------
+    # sync and status
+    # ------------------------------------------------------------------
     def sync_account(self) -> dict:
         assets = self.broker.query_assets()
         snapshot = LiveAsset(
-            snapshot_time=datetime.utcnow(),
+            snapshot_time=utcnow(),
             total_assets=float(assets.get("total_assets", 0)),
             cash=float(assets.get("cash", 0)),
             market_value=float(assets.get("market_value", 0)),
         )
-        self.db.add(snapshot)
-        write_audit(self.db, action="live.sync_account", detail=f"total_assets={snapshot.total_assets}")
-        self.db.commit()
+        self.uow.session.add(snapshot)
+        self._audit("live.sync_account", detail=f"total_assets={snapshot.total_assets}")
+        self.uow.commit()
         return assets
 
     def broker_status(self) -> dict:
         status = self.broker.ping()
         status["provider"] = self.broker.provider_name()
-        self.db.add(BrokerSessionStatus(status=status.get("status", "unknown"), detail=str(status)))
-        write_audit(self.db, action="live.broker_status", detail=f"status={status.get('status', 'unknown')}")
-        self.db.commit()
+        self.uow.session.add(
+            BrokerSessionStatus(status=status.get("status", "unknown"), detail=str(status))
+        )
+        self._audit("live.broker_status", detail=f"status={status.get('status', 'unknown')}")
+        self.uow.commit()
         return status
 
     def broker_capabilities(self, provider: str | None = None) -> dict:
         broker = get_broker(provider)
         caps = broker.capabilities()
-        write_audit(self.db, action="live.broker_capabilities", detail=f"provider={caps.get('provider', 'unknown')}")
-        self.db.commit()
+        self._audit("live.broker_capabilities", detail=f"provider={caps.get('provider', 'unknown')}")
+        self.uow.commit()
         return caps
 
-    def orders(self) -> list[LiveOrder]:
-        return list(self.db.scalars(select(LiveOrder).order_by(desc(LiveOrder.created_at))).all())
+    # ------------------------------------------------------------------
+    # queries
+    # ------------------------------------------------------------------
+    def orders(self, limit: int = 100) -> list[LiveOrder]:
+        return self.uow.live_orders.recent(limit=limit)
 
-    def trades(self) -> list[LiveTrade]:
-        return list(self.db.scalars(select(LiveTrade).order_by(desc(LiveTrade.trade_time))).all())
+    def trades(self, limit: int = 100) -> list[LiveTrade]:
+        return self.uow.live_trades.recent(limit=limit)
 
     def positions(self) -> list[LivePosition]:
-        return list(self.db.scalars(select(LivePosition).order_by(desc(LivePosition.updated_at))).all())
+        return self.uow.live_positions.all_positions()
 
-    def assets(self) -> list[LiveAsset]:
-        return list(self.db.scalars(select(LiveAsset).order_by(desc(LiveAsset.snapshot_time)).limit(30)).all())
+    def assets(self, limit: int = 30) -> list[LiveAsset]:
+        return self.uow.live_assets.recent(limit=limit)

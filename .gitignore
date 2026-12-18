@@ -1,15 +1,41 @@
+# Python
 .venv/
+.venv311/
 __pycache__/
+*.py[cod]
+*.pyd
 .pytest_cache/
 .mypy_cache/
+.ruff_cache/
 .coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# Node / Next.js
 node_modules/
 .next/
-dist/
-build/
-*.pyc
-*.pyo
-*.pyd
-.DS_Store
-.env
+out/
 
+# Local configuration and secrets
+.env
+.env.local
+.env.*.local
+
+# Runtime data: databases and backups are machine state, not source
+data/*.db
+data/*.db-journal
+data/*.db-wal
+data/*.db-shm
+data/backups/
+apps/api/*.db
+apps/api/*.db-journal
+apps/api/*.db-wal
+apps/api/*.db-shm
+test-results/
+playwright-report/
+
+# OS
+.DS_Store
+Thumbs.db

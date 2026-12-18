@@ -1,6 +1,5 @@
-from sqlalchemy.orm import DeclarativeBase
+"""Compatibility re-export of the declarative base."""
 
+from stock_db.base import Base
 
-class Base(DeclarativeBase):
-    pass
-
+__all__ = ["Base"]

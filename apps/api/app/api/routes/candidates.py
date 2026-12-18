@@ -1,20 +1,30 @@
-from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+"""Candidate pool endpoints."""
 
-from app.api.deps import get_db
-from app.services.screener import ScreenerService
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends
+
+from app import container
+from app.api.deps import get_uow
+from stock_db.repositories.unit_of_work import UnitOfWork
 
 router = APIRouter()
 
 
+def _items(rows) -> list[dict]:
+    return [
+        {"symbol": row.symbol, "base_score": row.base_score, "rank_no": row.rank_no}
+        for row in rows
+    ]
+
+
 @router.get("/latest")
-def latest_candidates(db: Session = Depends(get_db)) -> dict:
-    rows = ScreenerService(db).latest_candidates()
-    return {"items": [{"symbol": c.symbol, "base_score": c.base_score, "rank_no": c.rank_no} for c in rows], "count": len(rows)}
+def latest_candidates(uow: UnitOfWork = Depends(get_uow)) -> dict:
+    items = _items(container.screener(uow).latest_candidates())
+    return {"items": items, "count": len(items)}
 
 
 @router.get("/top100")
-def top100(db: Session = Depends(get_db)) -> dict:
-    rows = ScreenerService(db).top100()
-    return {"items": [{"symbol": c.symbol, "base_score": c.base_score, "rank_no": c.rank_no} for c in rows], "count": len(rows)}
-
+def top100(uow: UnitOfWork = Depends(get_uow)) -> dict:
+    items = _items(container.screener(uow).top100())
+    return {"items": items, "count": len(items)}

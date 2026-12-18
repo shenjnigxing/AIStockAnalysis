@@ -1,29 +1,343 @@
-from datetime import date, datetime, timedelta
+"""Market data adapters.
 
-from app.core.config import settings
+Provider selection is explicit: MARKET_DATA_PROVIDER=akshare uses the real
+AkShare endpoints, MARKET_DATA_PROVIDER=mock uses deterministic fixtures for
+demos and tests. The real provider fails closed on connection or parsing
+errors instead of silently fabricating prices.
+
+Upstream strategy
+-----------------
+AkShare fans out to several public upstreams and any one of them can ban the
+caller IP for a few minutes (东方财富 push2 is the most aggressive). AkShare
+also renames endpoints between releases, so a pinned version can lose a
+function that used to exist.
+
+The adapter therefore:
+
+* resolves every endpoint by name with a legacy fallback, so a renamed
+  AkShare release does not break the pipeline;
+* tries the upstreams in order (eastmoney, sina, tencent) and keeps the
+  first one that answers, recording which one served the data;
+* never fabricates prices. When every upstream fails the call raises with
+  the per-upstream diagnostics attached.
+
+The adapter never falls back to the mock fixtures while the real provider is
+selected: a demo price must never be mistaken for a quote.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from typing import Any, Callable, Iterable
+
+from stock_common.clock import utcnow
+from stock_common.runtime_probe import dependency_hint
+from stock_config.settings import settings
+
+logger = logging.getLogger(__name__)
+
+#: Canonical daily bar fields and the upstream column names that may carry
+#: them. AkShare renamed columns over time, so the lookup is tolerant.
+DAILY_COLUMNS: dict[str, tuple[str, ...]] = {
+    "trade_date": ("日期", "date"),
+    "open": ("开盘", "open"),
+    "high": ("最高", "high"),
+    "low": ("最低", "low"),
+    "close": ("收盘", "close"),
+    "volume": ("成交量", "volume"),
+    "amount": ("成交额", "amount"),
+}
+
+MINUTE_COLUMNS: dict[str, tuple[str, ...]] = {
+    "bar_time": ("时间", "day"),
+    "open": ("开盘", "open"),
+    "high": ("最高", "high"),
+    "low": ("最低", "low"),
+    "close": ("收盘", "close"),
+    "volume": ("成交量", "volume"),
+    "amount": ("成交额", "amount"),
+}
+
+SPOT_COLUMNS: dict[str, tuple[str, ...]] = {
+    "symbol": ("代码", "symbol", "code"),
+    "name": ("名称", "name"),
+    "price": ("最新价", "price", "trade"),
+    "change_pct": ("涨跌幅", "changepercent", "change_pct"),
+    "volume": ("成交量", "volume"),
+    "amount": ("成交额", "amount"),
+}
+
+#: Human readable labels used in error messages.
+KIND_LABELS = {
+    "master": "证券主数据",
+    "daily": "日线行情",
+    "realtime": "实时行情",
+    "minute": "分钟行情",
+}
+
+
+def _symbol_seed(symbol: str) -> int:
+    """Stable pseudo-random seed derived from the symbol code."""
+    return sum((index + 1) * ord(char) for index, char in enumerate(symbol))
+
+
+def market_prefix(symbol: str) -> str:
+    """Infer the exchange prefix (sh/sz/bj) from a bare 6 digit code."""
+    code = symbol.strip().zfill(6)
+    if code.startswith(("60", "68", "90", "50", "51", "58", "11", "13")):
+        return "sh"
+    if code.startswith(("00", "30", "15", "16", "18", "12", "20")):
+        return "sz"
+    if code.startswith(("4", "8", "92")):
+        return "bj"
+    return "sh"
+
+
+def market_name(symbol: str) -> str:
+    """Exchange label used by the securities master table."""
+    return {"sh": "SH", "sz": "SZ", "bj": "BJ"}[market_prefix(symbol)]
+
+
+def _find_column(columns: Iterable[str], table: dict[str, tuple[str, ...]], canonical: str) -> str | None:
+    """Return the first upstream column that carries the canonical field."""
+    available = set(columns)
+    for candidate in table[canonical]:
+        if candidate in available:
+            return candidate
+    return None
+
+
+def _to_float(value: Any) -> float:
+    """Best effort numeric conversion; unusable values become 0.0."""
+    if value is None:
+        return 0.0
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    if number != number:  # NaN
+        return 0.0
+    return number
+
+
+def _to_date(value: Any) -> date | None:
+    """Parse the date formats the upstreams use."""
+    text = str(value).strip()
+    if not text:
+        return None
+    head = text.replace("T", " ").split(" ")[0]
+    for fmt in ("%Y-%m-%d", "%Y%m%d"):
+        try:
+            return datetime.strptime(head, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _to_datetime(value: Any) -> datetime | None:
+    """Parse a bar timestamp."""
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError:
+        pass
+    parsed = _to_date(text)
+    return datetime.combine(parsed, datetime.min.time()) if parsed else None
+
+
+def _resolve(ak: Any, *names: str) -> tuple[Callable[..., Any] | None, str]:
+    """Resolve an AkShare endpoint by name, honouring legacy aliases."""
+    for name in names:
+        candidate = getattr(ak, name, None)
+        if callable(candidate):
+            return candidate, name
+    return None, ""
+
+
+def _spot_eastmoney(ak: Any) -> Any:
+    fn, _ = _resolve(ak, "stock_zh_a_spot_em")
+    if fn is None:
+        raise AttributeError("akshare 未提供东方财富实时行情接口 stock_zh_a_spot_em")
+    return fn()
+
+
+def _spot_sina(ak: Any) -> Any:
+    fn, _ = _resolve(ak, "stock_zh_a_spot_sina")
+    if fn is None:
+        raise AttributeError("akshare 未提供新浪实时行情接口 stock_zh_a_spot_sina")
+    return fn()
+
+
+def _daily_eastmoney(ak: Any, symbol: str, start: str, end: str) -> Any:
+    fn, _ = _resolve(ak, "stock_zh_a_hist_em", "stock_zh_a_hist")
+    if fn is None:
+        raise AttributeError("akshare 未提供 A 股日线接口 stock_zh_a_hist_em")
+    return fn(symbol=symbol, period="daily", start_date=start, end_date=end, adjust="")
+
+
+def _daily_sina(ak: Any, symbol: str, start: str, end: str) -> Any:
+    fn, _ = _resolve(ak, "stock_zh_a_hist_sina")
+    if fn is None:
+        raise AttributeError("akshare 未提供新浪日线接口 stock_zh_a_hist_sina")
+    return fn(
+        symbol=f"{market_prefix(symbol)}{symbol}",
+        period="daily",
+        start_date=start,
+        end_date=end,
+        adjust="",
+    )
+
+
+def _daily_tencent(ak: Any, symbol: str, start: str, end: str) -> Any:
+    fn, _ = _resolve(ak, "stock_zh_a_hist_tx")
+    if fn is None:
+        raise AttributeError("akshare 未提供腾讯日线接口 stock_zh_a_hist_tx")
+    return fn(symbol=f"{market_prefix(symbol)}{symbol}", start_date=start, end_date=end, adjust="")
+
+
+def _minute_eastmoney(ak: Any, symbol: str, start: str, end: str) -> Any:
+    fn, _ = _resolve(ak, "stock_zh_a_hist_min_em")
+    if fn is None:
+        raise AttributeError("akshare 未提供东方财富分钟线接口 stock_zh_a_hist_min_em")
+    return fn(symbol=symbol, period="1", start_date=start, end_date=end, adjust="")
+
+
+@dataclass(frozen=True)
+class Upstream:
+    """One public data source and the way to reach it."""
+
+    name: str
+    fetchers: dict[str, Callable[[Any, str, str, str], Any]]
+
+
+#: Upstreams are tried in this order; the first one that answers wins.
+UPSTREAMS: tuple[Upstream, ...] = (
+    Upstream(
+        name="eastmoney",
+        fetchers={
+            "master": lambda ak, s, st, en: _spot_eastmoney(ak),
+            "daily": lambda ak, s, st, en: _daily_eastmoney(ak, s, st, en),
+            "realtime": lambda ak, s, st, en: _spot_eastmoney(ak),
+            "minute": lambda ak, s, st, en: _minute_eastmoney(ak, s, st, en),
+        },
+    ),
+    Upstream(
+        name="sina",
+        fetchers={
+            "master": lambda ak, s, st, en: _spot_sina(ak),
+            "daily": lambda ak, s, st, en: _daily_sina(ak, s, st, en),
+            "realtime": lambda ak, s, st, en: _spot_sina(ak),
+        },
+    ),
+    Upstream(
+        name="tencent",
+        fetchers={
+            "daily": lambda ak, s, st, en: _daily_tencent(ak, s, st, en),
+        },
+    ),
+)
 
 
 class AkshareMarketDataAdapter:
-    """Market data adapter.
-
-    Synthetic fixtures are available only when MARKET_DATA_PROVIDER=mock is
-    explicitly selected. The real AkShare provider fails closed on connection
-    or parsing errors instead of silently fabricating prices.
-    """
+    """AkShare-backed market data adapter with an explicit mock mode."""
 
     def __init__(self) -> None:
         self._ak = None
+        self._import_error = ""
         try:
             import akshare as ak  # type: ignore
 
             self._ak = ak
-        except Exception:
-            self._ak = None
+        except Exception as exc:
+            self._import_error = f"{type(exc).__name__}: {exc}"
+        self._upstream_usage: dict[str, str] = {}
 
     @property
     def mock_enabled(self) -> bool:
-        return settings.market_data_provider.strip().lower() == "mock"
+        return settings.effective_market_data_provider == "mock"
 
+    @property
+    def provider_name(self) -> str:
+        return "mock" if self.mock_enabled else "akshare"
+
+    @property
+    def upstream_usage(self) -> dict[str, str]:
+        """Which upstream served the last fetch of each kind."""
+        return dict(self._upstream_usage)
+
+
+    # ------------------------------------------------------------------
+    # upstream plumbing
+    # ------------------------------------------------------------------
+    def _missing_dependency_message(self) -> str:
+        return (
+            "AkShare 未安装或不可用，无法获取真实行情。" + dependency_hint("akshare")
+        )
+
+    def _failure_message(self, kind: str, failures: list[str]) -> str:
+        label = KIND_LABELS.get(kind, kind)
+        detail = "；".join(failures) if failures else "没有可用的上游接口"
+        return (
+            f"AkShare {label}获取失败，已尝试全部上游：{detail}。"
+            "若提示限流或连接被关闭，请稍后重试，并检查本机代理与网络设置。"
+        )
+
+    def _attempt(self, kind: str, symbol: str = "", start: str = "", end: str = "") -> tuple[Any, str]:
+        """Run the fetch against every upstream until one answers."""
+        if self._ak is None:
+            raise RuntimeError(self._missing_dependency_message())
+
+        candidates = [item for item in UPSTREAMS if kind in item.fetchers]
+        failures: list[str] = []
+        interval = max(0.0, settings.market_data_request_interval)
+        for index, upstream in enumerate(candidates):
+            if index and interval:
+                time.sleep(interval)
+            try:
+                frame = upstream.fetchers[kind](self._ak, symbol, start, end)
+            except Exception as exc:
+                failures.append(f"{upstream.name}: {type(exc).__name__}: {exc}")
+                logger.warning(
+                    "Market data upstream %s failed for %s: %s: %s",
+                    upstream.name,
+                    kind,
+                    type(exc).__name__,
+                    exc,
+                )
+                continue
+            self._upstream_usage[kind] = upstream.name
+            return frame, upstream.name
+        raise RuntimeError(self._failure_message(kind, failures))
+
+    def _column_or_raise(self, columns: Iterable[str], table: dict[str, tuple[str, ...]], canonical: str, upstream: str) -> str:
+        found = _find_column(columns, table, canonical)
+        if found is None:
+            expected = "/".join(table[canonical])
+            raise RuntimeError(
+                f"{upstream} 返回的行情缺少 {canonical} 字段（期望列名：{expected}），"
+                "可能上游接口结构已变更，请更新适配器。"
+            )
+        return found
+
+    def _symbol_text(self, row: Any, column: str) -> str:
+        text = str(row[column]).strip().lower()
+        for prefix in ("sh", "sz", "bj"):
+            if text.startswith(prefix) and text[2:].isdigit():
+                text = text[2:]
+                break
+        if not text.isdigit():
+            return ""
+        return text.zfill(6)
+
+
+    # ------------------------------------------------------------------
+    # securities master
+    # ------------------------------------------------------------------
     def fetch_stock_master(self) -> list[dict]:
         if self.mock_enabled:
             return [
@@ -31,136 +345,258 @@ class AkshareMarketDataAdapter:
                 {"symbol": "600000", "name": "浦发银行", "market": "SH", "is_active": True},
                 {"symbol": "600519", "name": "贵州茅台", "market": "SH", "is_active": True},
             ]
-        if self._ak is None:
-            raise RuntimeError("AkShare 未安装或不可用；请检查依赖，或显式切换 MARKET_DATA_PROVIDER=mock 进行演示。")
-        try:
-            df = self._ak.stock_zh_a_spot_em()
-            if df.empty:
-                raise RuntimeError("AkShare 未返回证券主数据。")
-            return [
+        frame, upstream = self._attempt("master")
+        columns = list(frame.columns)
+        symbol_col = self._column_or_raise(columns, SPOT_COLUMNS, "symbol", upstream)
+        name_col = self._column_or_raise(columns, SPOT_COLUMNS, "name", upstream)
+        rows: list[dict] = []
+        seen: set[str] = set()
+        for _, row in frame.iterrows():
+            symbol = self._symbol_text(row, symbol_col)
+            if not symbol or symbol in seen:
+                continue
+            name = str(row[name_col]).strip()
+            if not name:
+                continue
+            seen.add(symbol)
+            rows.append(
                 {
-                    "symbol": str(row["代码"]).zfill(6),
-                    "name": str(row["名称"]),
-                    "market": "A",
+                    "symbol": symbol,
+                    "name": name,
+                    "market": market_name(symbol),
                     "is_active": True,
                 }
-                for _, row in df.iterrows()
-            ]
-        except Exception as exc:
-            raise RuntimeError(f"AkShare 股票主数据获取失败：{type(exc).__name__}: {exc}") from exc
+            )
+        if not rows:
+            raise RuntimeError(f"{upstream} 未返回任何证券主数据。")
+        return rows
 
+
+    # ------------------------------------------------------------------
+    # trading calendar
+    # ------------------------------------------------------------------
+    def fetch_trading_calendar(self, start_date: date, end_date: date) -> list[dict]:
+        if self.mock_enabled:
+            rows = []
+            cursor = start_date
+            while cursor <= end_date:
+                rows.append({"trade_date": cursor, "is_open": cursor.weekday() < 5})
+                cursor += timedelta(days=1)
+            return rows
+        if self._ak is None:
+            raise RuntimeError(self._missing_dependency_message())
+        fn, endpoint = _resolve(
+            self._ak, "calendar_trade_date_hist_sina", "tool_trade_date_hist_sina"
+        )
+        if fn is None:
+            raise RuntimeError(
+                "akshare 未提供交易日历接口 calendar_trade_date_hist_sina。"
+            )
+        try:
+            frame = fn()
+        except Exception as exc:
+            raise RuntimeError(
+                f"AkShare 交易日历获取失败（{endpoint}）：{type(exc).__name__}: {exc}"
+            ) from exc
+        if frame is None or frame.empty:
+            raise RuntimeError("AkShare 交易日历返回空数据。")
+        dates = {
+            value.date() if hasattr(value, "date") else value
+            for value in frame["trade_date"].tolist()
+        }
+        return [
+            {"trade_date": cursor, "is_open": cursor in dates}
+            for cursor in (
+                start_date + timedelta(days=i)
+                for i in range((end_date - start_date).days + 1)
+            )
+        ]
+
+
+    # ------------------------------------------------------------------
+    # bars and quotes
+    # ------------------------------------------------------------------
     def fetch_daily_bars(self, symbol: str, start_date: date, end_date: date) -> list[dict]:
         if self.mock_enabled:
             rows = []
             cursor = start_date
-            px = 10.0 + (int(symbol[-2:]) / 100)
+            seed = _symbol_seed(symbol)
+            price = 8.0 + (seed % 2000) / 100.0
+            drift = ((seed % 9) - 4) / 1000.0
+            index = 0
             while cursor <= end_date:
-                open_px = round(px, 2)
-                close_px = round(px * 1.01, 2)
-                high_px = round(max(open_px, close_px) * 1.01, 2)
-                low_px = round(min(open_px, close_px) * 0.99, 2)
+                if cursor.weekday() >= 5:
+                    # The exchange is closed at the weekend.
+                    cursor += timedelta(days=1)
+                    continue
+                open_price = round(max(0.5, price), 2)
+                close_price = round(max(0.5, price * (1 + drift)), 2)
+                high_price = round(max(open_price, close_price) * 1.01, 2)
+                low_price = round(min(open_price, close_price) * 0.99, 2)
+                volume = 20000.0 + (seed % 500) * 350.0 + index * 120.0
                 rows.append(
                     {
                         "symbol": symbol,
                         "trade_date": cursor,
-                        "open": open_px,
-                        "high": high_px,
-                        "low": low_px,
-                        "close": close_px,
-                        "volume": 100000.0,
-                        "amount": close_px * 100000.0,
+                        "open": open_price,
+                        "high": high_price,
+                        "low": low_price,
+                        "close": close_price,
+                        "volume": volume,
+                        "amount": round(close_price * volume, 2),
                     }
                 )
                 cursor += timedelta(days=1)
-                px = close_px
+                price = close_price
+                index += 1
             return rows
 
-        if self._ak is None:
-            raise RuntimeError("AkShare 未安装或不可用，无法获取真实日线行情。")
-        try:
-            df = self._ak.stock_zh_a_hist(
-                symbol=symbol,
-                period="daily",
-                start_date=start_date.strftime("%Y%m%d"),
-                end_date=end_date.strftime("%Y%m%d"),
-                adjust="",
-            )
-            if df.empty:
-                return []
-            return [
-                {
-                    "symbol": symbol,
-                    "trade_date": datetime.fromisoformat(str(row["日期"]).split(" ")[0]).date(),
-                    "open": float(row["开盘"]),
-                    "high": float(row["最高"]),
-                    "low": float(row["最低"]),
-                    "close": float(row["收盘"]),
-                    "volume": float(row["成交量"]),
-                    "amount": float(row["成交额"]),
-                }
-                for _, row in df.iterrows()
-            ]
-        except Exception as exc:
-            raise RuntimeError(f"AkShare 日线行情获取失败（{symbol}）：{type(exc).__name__}: {exc}") from exc
-
-    def fetch_minute_bars(self, symbol: str, start_time: datetime, end_time: datetime) -> list[dict]:
-        if not self.mock_enabled:
-            raise RuntimeError("当前真实行情适配器尚未实现分钟线采集；不会生成模拟分钟 K 线冒充真实行情。")
-        rows = []
-        cursor = start_time.replace(second=0, microsecond=0)
-        base_price = 10.0 + (int(symbol[-2:]) / 100)
-        i = 0
-        while cursor <= end_time:
-            open_px = round(base_price + i * 0.01, 2)
-            close_px = round(open_px + 0.01, 2)
+        start = start_date.strftime("%Y%m%d")
+        end = end_date.strftime("%Y%m%d")
+        frame, upstream = self._attempt("daily", symbol=symbol, start=start, end=end)
+        if frame is None or frame.empty:
+            return []
+        columns = list(frame.columns)
+        date_col = self._column_or_raise(columns, DAILY_COLUMNS, "trade_date", upstream)
+        open_col = self._column_or_raise(columns, DAILY_COLUMNS, "open", upstream)
+        high_col = self._column_or_raise(columns, DAILY_COLUMNS, "high", upstream)
+        low_col = self._column_or_raise(columns, DAILY_COLUMNS, "low", upstream)
+        close_col = self._column_or_raise(columns, DAILY_COLUMNS, "close", upstream)
+        volume_col = self._column_or_raise(columns, DAILY_COLUMNS, "volume", upstream)
+        amount_col = self._column_or_raise(columns, DAILY_COLUMNS, "amount", upstream)
+        rows: list[dict] = []
+        for _, row in frame.iterrows():
+            trade_date = _to_date(row[date_col])
+            if trade_date is None:
+                continue
             rows.append(
                 {
                     "symbol": symbol,
-                    "bar_time": cursor,
-                    "open": open_px,
-                    "high": round(close_px * 1.001, 2),
-                    "low": round(open_px * 0.999, 2),
-                    "close": close_px,
-                    "volume": 1000.0,
-                    "amount": close_px * 1000.0,
+                    "trade_date": trade_date,
+                    "open": _to_float(row[open_col]),
+                    "high": _to_float(row[high_col]),
+                    "low": _to_float(row[low_col]),
+                    "close": _to_float(row[close_col]),
+                    "volume": _to_float(row[volume_col]),
+                    "amount": _to_float(row[amount_col]),
                 }
             )
-            cursor += timedelta(minutes=1)
-            i += 1
+        return rows
+
+    def fetch_minute_bars(self, symbol: str, start_time: datetime, end_time: datetime) -> list[dict]:
+        if self.mock_enabled:
+            rows = []
+            cursor = start_time.replace(second=0, microsecond=0)
+            base_price = 10.0 + (int(symbol[-2:]) / 100)
+            index = 0
+            while cursor <= end_time:
+                open_price = round(base_price + index * 0.01, 2)
+                close_price = round(open_price + 0.01, 2)
+                rows.append(
+                    {
+                        "symbol": symbol,
+                        "bar_time": cursor,
+                        "open": open_price,
+                        "high": round(close_price * 1.001, 2),
+                        "low": round(open_price * 0.999, 2),
+                        "close": close_price,
+                        "volume": 1000.0,
+                        "amount": close_price * 1000.0,
+                    }
+                )
+                cursor += timedelta(minutes=1)
+                index += 1
+            return rows
+
+        start = start_time.strftime("%Y-%m-%d %H:%M:%S")
+        end = end_time.strftime("%Y-%m-%d %H:%M:%S")
+        frame, upstream = self._attempt("minute", symbol=symbol, start=start, end=end)
+        if frame is None or frame.empty:
+            return []
+        columns = list(frame.columns)
+        time_col = self._column_or_raise(columns, MINUTE_COLUMNS, "bar_time", upstream)
+        open_col = self._column_or_raise(columns, MINUTE_COLUMNS, "open", upstream)
+        high_col = self._column_or_raise(columns, MINUTE_COLUMNS, "high", upstream)
+        low_col = self._column_or_raise(columns, MINUTE_COLUMNS, "low", upstream)
+        close_col = self._column_or_raise(columns, MINUTE_COLUMNS, "close", upstream)
+        volume_col = self._column_or_raise(columns, MINUTE_COLUMNS, "volume", upstream)
+        amount_col = _find_column(columns, MINUTE_COLUMNS, "amount")
+        rows: list[dict] = []
+        for _, row in frame.iterrows():
+            bar_time = _to_datetime(row[time_col])
+            if bar_time is None:
+                continue
+            rows.append(
+                {
+                    "symbol": symbol,
+                    "bar_time": bar_time,
+                    "open": _to_float(row[open_col]),
+                    "high": _to_float(row[high_col]),
+                    "low": _to_float(row[low_col]),
+                    "close": _to_float(row[close_col]),
+                    "volume": _to_float(row[volume_col]),
+                    "amount": _to_float(row[amount_col]) if amount_col else 0.0,
+                }
+            )
         return rows
 
     def fetch_realtime_quotes(self, symbols: list[str]) -> list[dict]:
-        now = datetime.utcnow().replace(microsecond=0)
+        now = utcnow().replace(microsecond=0)
         if self.mock_enabled:
             target_symbols = symbols or ["000001", "600000", "600519"]
-            return [
+            quotes = []
+            for symbol in target_symbols:
+                seed = _symbol_seed(symbol)
+                price = round(8.0 + (seed % 2000) / 100.0, 2)
+                change_pct = round(((seed % 1201) / 100.0) - 6.0, 2)
+                volume = 20000.0 + (seed % 500) * 350.0
+                quotes.append(
+                    {
+                        "symbol": symbol,
+                        "quote_time": now,
+                        "price": price,
+                        "change_pct": change_pct,
+                        "volume": volume,
+                        "amount": round(price * volume, 2),
+                    }
+                )
+            return quotes
+
+        frame, upstream = self._attempt("realtime")
+        if frame is None or frame.empty:
+            raise RuntimeError(f"{upstream} 未返回实时行情。")
+        columns = list(frame.columns)
+        symbol_col = self._column_or_raise(columns, SPOT_COLUMNS, "symbol", upstream)
+        price_col = self._column_or_raise(columns, SPOT_COLUMNS, "price", upstream)
+        change_col = _find_column(columns, SPOT_COLUMNS, "change_pct")
+        volume_col = _find_column(columns, SPOT_COLUMNS, "volume")
+        amount_col = _find_column(columns, SPOT_COLUMNS, "amount")
+        wanted = {item.strip().zfill(6) for item in symbols if item.strip()}
+        limit = max(1, settings.market_data_realtime_limit)
+        quotes: list[dict] = []
+        for _, row in frame.iterrows():
+            symbol = self._symbol_text(row, symbol_col)
+            if not symbol:
+                continue
+            if wanted and symbol not in wanted:
+                continue
+            price = _to_float(row[price_col])
+            if price <= 0:
+                continue
+            quotes.append(
                 {
                     "symbol": symbol,
                     "quote_time": now,
-                    "price": 10.0 + index,
-                    "change_pct": 0.5,
-                    "volume": 3000.0 + index * 100.0,
-                    "amount": (10.0 + index) * (3000.0 + index * 100.0),
+                    "price": price,
+                    "change_pct": _to_float(row[change_col]) if change_col else 0.0,
+                    "volume": _to_float(row[volume_col]) if volume_col else 0.0,
+                    "amount": _to_float(row[amount_col]) if amount_col else 0.0,
                 }
-                for index, symbol in enumerate(target_symbols)
-            ]
-        if self._ak is None:
-            raise RuntimeError("AkShare 未安装或不可用，无法获取真实实时行情。")
-        try:
-            df = self._ak.stock_zh_a_spot_em()
-            if df.empty:
-                raise RuntimeError("AkShare 未返回实时行情。")
-            mapped = df[df["代码"].astype(str).isin(symbols)] if symbols else df.head(50)
-            return [
-                {
-                    "symbol": str(row["代码"]).zfill(6),
-                    "quote_time": now,
-                    "price": float(row["最新价"]) if row["最新价"] is not None else 0.0,
-                    "change_pct": float(row["涨跌幅"]) if row["涨跌幅"] is not None else 0.0,
-                    "volume": float(row["成交量"]) if row["成交量"] is not None else 0.0,
-                    "amount": float(row["成交额"]) if row["成交额"] is not None else 0.0,
-                }
-                for _, row in mapped.iterrows()
-            ]
-        except Exception as exc:
-            raise RuntimeError(f"AkShare 实时行情获取失败：{type(exc).__name__}: {exc}") from exc
+            )
+            if not wanted and len(quotes) >= limit:
+                break
+        if wanted and not quotes:
+            raise RuntimeError(
+                f"{upstream} 实时行情快照中没有找到请求的证券：{sorted(wanted)}。"
+            )
+        return quotes

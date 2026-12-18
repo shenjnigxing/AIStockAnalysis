@@ -1,42 +1,44 @@
+"""Recommendation engine.
+
+Fuses the screener candidate pool with multi-strategy signals, market state
+and risk penalties into an explainable A/B/C/D recommendation.
+
+Scoring follows the product spec:
+    total_score = quant_score - risk_score + llm_score_adjustment
+"""
+
+from __future__ import annotations
+
 import json
 from collections import defaultdict
-from datetime import datetime
-from statistics import mean
 from dataclasses import dataclass
+from statistics import mean
 
-from sqlalchemy import desc, select
-from sqlalchemy.orm import Session
+from stock_common.clock import trading_day, utcnow
+from stock_common.json_utils import dumps_json, loads_json_list
+from stock_config.settings import settings
+from stock_db.models import RecommendationResult, RecommendationRun, RecommendationSnapshot, StrategyRun, StrategySignal
+from stock_db.repositories.unit_of_work import UnitOfWork
+from stock_logger.audit import write_audit
+from recommendation_core.llm_explainer import get_llm_explainer
+from strategy_core.strategy_engine import StrategyRegistry
 
-from app.core.config import settings
-from app.db.models import DailyBar, RecommendationResult, RecommendationRun, ScreenerCandidate, ScreenerRun, StrategyDefinition, StrategyRun, StrategySignal, RealtimeQuote
-from app.services.audit import write_audit
-from app.services.llm_explainer import get_llm_explainer
-from app.services.replay_link import append_replay_record
-from app.services.strategy_engine import StrategyRegistry
+#: Recommendation level thresholds on the total score.
+LEVEL_THRESHOLDS: tuple[tuple[str, float], ...] = (("A", 78.0), ("B", 63.0), ("C", 48.0))
+
+#: Risk score is capped so a pathological tag list cannot zero out a signal.
+MAX_RISK_SCORE = 60.0
 
 
 def _to_level(score: float) -> str:
-    if score >= 78:
-        return "A"
-    if score >= 63:
-        return "B"
-    if score >= 48:
-        return "C"
+    for level, threshold in LEVEL_THRESHOLDS:
+        if score >= threshold:
+            return level
     return "D"
 
 
 def _clip(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
-
-
-def _loads_json_list(raw: str | None) -> list[str]:
-    if not raw:
-        return []
-    try:
-        value = json.loads(raw)
-        return [str(item) for item in value] if isinstance(value, list) else []
-    except json.JSONDecodeError:
-        return []
 
 
 def _risk_from_tags(tags: list[str], market_state: str) -> tuple[float, list[str]]:
@@ -57,65 +59,55 @@ def _risk_from_tags(tags: list[str], market_state: str) -> tuple[float, list[str
     if "missing_daily_history" in tags:
         score += 10.0
         reasons.append("缺少足够的历史日线数据")
+    if "liquidity_conflict" in tags:
+        score += 6.0
+        reasons.append("战法类型与流动性条件冲突")
     if market_state == "weak":
         score += 6.0
     elif market_state == "panic":
         score += 12.0
     elif market_state == "neutral":
         score += 2.0
-    return min(score, 60.0), reasons
+    return min(score, MAX_RISK_SCORE), reasons
 
 
 class RecommendationService:
-    def __init__(self, db: Session) -> None:
-        self.db = db
+    """Builds ranked, explainable recommendations from one coherent snapshot."""
+
+    def __init__(self, uow: UnitOfWork) -> None:
+        self.uow = uow
         self.registry = StrategyRegistry()
+        self.provider = settings.effective_market_data_provider
 
+    # ------------------------------------------------------------------
+    # helpers
+    # ------------------------------------------------------------------
     def _enabled_strategy_keys(self) -> list[str]:
-        rows = list(self.db.scalars(select(StrategyDefinition)).all())
-        if not rows:
-            return [s.strategy_key for s in self.registry.list_strategies()]
-        keys = [row.strategy_key for row in rows if row.enabled]
-        # An explicitly configured all-disabled state must remain disabled.
-        # Fall back to defaults only before strategy definitions have been initialized.
-        return keys
-
-    def _latest_quote_by_symbol(self, symbols: list[str]) -> dict[str, RealtimeQuote]:
-        if not symbols:
-            return {}
-        rows = list(
-            self.db.scalars(
-                select(RealtimeQuote)
-                .where(RealtimeQuote.symbol.in_(symbols), RealtimeQuote.source_provider == settings.market_data_provider)
-                .order_by(desc(RealtimeQuote.quote_time))
-            ).all()
-        )
-        latest: dict[str, RealtimeQuote] = {}
-        for row in rows:
-            if row.symbol not in latest:
-                latest[row.symbol] = row
-        return latest
+        keys = self.uow.strategy_definitions.enabled_keys()
+        if keys:
+            return keys
+        # No explicit configuration yet: fall back to the built-in registry.
+        if self.uow.strategy_definitions.count() > 0:
+            # Every strategy was deliberately disabled.
+            return []
+        return [strategy.strategy_key for strategy in self.registry.list_strategies()]
 
     def _bars_by_symbol(self, symbols: list[str], limit: int = 30) -> dict[str, list[dict]]:
         result: dict[str, list[dict]] = {}
         for symbol in symbols:
-            bars = list(
-                self.db.scalars(
-                    select(DailyBar).where(DailyBar.symbol == symbol, DailyBar.source_provider == settings.market_data_provider).order_by(desc(DailyBar.trade_date)).limit(limit)
-                ).all()
-            )
+            bars = self.uow.daily_bars.recent(symbol, self.provider, limit=limit)
             bars.reverse()
             result[symbol] = [
                 {
-                    "trade_date": row.trade_date.isoformat(),
-                    "open": row.open,
-                    "high": row.high,
-                    "low": row.low,
-                    "close": row.close,
-                    "volume": row.volume,
-                    "amount": row.amount,
+                    "trade_date": bar.trade_date.isoformat(),
+                    "open": bar.open,
+                    "high": bar.high,
+                    "low": bar.low,
+                    "close": bar.close,
+                    "volume": bar.volume,
+                    "amount": bar.amount,
                 }
-                for row in bars
+                for bar in bars
             ]
         return result
 
@@ -132,119 +124,108 @@ class RecommendationService:
             return "research"
         return "avoid"
 
+    # ------------------------------------------------------------------
+    # run
+    # ------------------------------------------------------------------
     @dataclass
     class RunMeta:
         llm_provider: str
         llm_degraded_count: int
+        candidates: int = 0
 
-    def run(self, market_state: str = "neutral", llm_enabled: bool = False, llm_provider: str | None = None) -> tuple[RecommendationRun, RunMeta]:
+    def run(
+        self,
+        market_state: str = "neutral",
+        llm_enabled: bool = False,
+        llm_provider: str | None = None,
+    ) -> tuple[RecommendationRun, "RecommendationService.RunMeta"]:
         run = RecommendationRun(status="completed", market_state=market_state)
-        self.db.add(run)
-        self.db.flush()
+        self.uow.session.add(run)
+        self.uow.flush()
+
         llm = get_llm_explainer(llm_provider) if llm_enabled else None
         llm_name = llm.provider_name if llm else "disabled"
         llm_degraded_count = 0
 
-        # A recommendation run must consume one coherent screener snapshot.
-        # Mixing candidates from several historical screener runs can introduce
-        # the same symbol more than once and violate uq_rec_run_symbol.
-        latest_screener_run_id = self.db.scalar(
-            select(ScreenerRun.id)
-            .where(ScreenerRun.source_provider == settings.market_data_provider)
-            .order_by(desc(ScreenerRun.created_at))
-            .limit(1)
+        screener_run = self.uow.screener_runs.latest_for_provider(self.provider)
+        candidates = (
+            self.uow.screener_candidates.for_run(screener_run.id, limit=200)
+            if screener_run is not None
+            else []
         )
-        candidates = []
-        if latest_screener_run_id is not None:
-            candidates = list(
-                self.db.scalars(
-                    select(ScreenerCandidate)
-                    .where(ScreenerCandidate.screener_run_id == latest_screener_run_id)
-                    .order_by(ScreenerCandidate.rank_no, desc(ScreenerCandidate.base_score))
-                    .limit(200)
-                ).all()
-            )
 
-        # Defensive normalization: preserve leading zeroes, but collapse
-        # whitespace variants and retain the strongest candidate per symbol.
-        unique_candidates: dict[str, ScreenerCandidate] = {}
+        # Keep one candidate per symbol, preferring the strongest score.
+        unique: dict[str, object] = {}
         for candidate in candidates:
-            normalized_symbol = (candidate.symbol or "").strip()
-            if not normalized_symbol:
+            symbol = (candidate.symbol or "").strip()
+            if not symbol:
                 continue
-            current = unique_candidates.get(normalized_symbol)
+            current = unique.get(symbol)
             if current is None:
-                unique_candidates[normalized_symbol] = candidate
+                unique[symbol] = candidate
                 continue
             if candidate.base_score > current.base_score:
-                candidate.risk_hints = json.dumps(
-                    sorted(set(_loads_json_list(candidate.risk_hints) + _loads_json_list(current.risk_hints))),
-                    ensure_ascii=True,
+                candidate.risk_hints = dumps_json(
+                    sorted(set(loads_json_list(candidate.risk_hints) + loads_json_list(current.risk_hints)))
                 )
-                unique_candidates[normalized_symbol] = candidate
+                unique[symbol] = candidate
             else:
-                current.risk_hints = json.dumps(
-                    sorted(set(_loads_json_list(current.risk_hints) + _loads_json_list(candidate.risk_hints))),
-                    ensure_ascii=True,
+                current.risk_hints = dumps_json(
+                    sorted(set(loads_json_list(current.risk_hints) + loads_json_list(candidate.risk_hints)))
                 )
-        candidate_items = list(unique_candidates.items())
-        candidates = [candidate for _, candidate in candidate_items]
-        if not candidates:
+
+        if not unique:
             run.status = "empty"
             write_audit(
-                self.db,
+                self.uow.audit_logs,
                 action="recommendation.run",
                 detail=(
                     f"run_id={run.id}; market_state={market_state}; "
                     f"llm_enabled={llm_enabled}; llm_provider={llm_name}; items=0"
                 ),
             )
-            self.db.commit()
-            self.db.refresh(run)
-            return run, RecommendationService.RunMeta(llm_provider=llm_name, llm_degraded_count=llm_degraded_count)
+            self.uow.commit()
+            self.uow.refresh(run)
+            return run, RecommendationService.RunMeta(llm_name, llm_degraded_count, 0)
 
-        symbols = [symbol for symbol, _ in candidate_items]
-        latest_quotes = self._latest_quote_by_symbol(symbols)
-        candidate_items = [(symbol, candidate) for symbol, candidate in candidate_items if symbol in latest_quotes]
-        if not candidate_items:
+        symbols = list(unique.keys())
+        latest_quotes = self.uow.realtime_quotes.latest_by_symbol(symbols, self.provider)
+        symbols = [symbol for symbol in symbols if symbol in latest_quotes]
+        if not symbols:
             run.status = "empty"
             write_audit(
-                self.db,
+                self.uow.audit_logs,
                 action="recommendation.run",
                 detail=f"run_id={run.id}; market_state={market_state}; no_current_provider_quotes=true",
             )
-            self.db.commit()
-            self.db.refresh(run)
-            return run, RecommendationService.RunMeta(llm_provider=llm_name, llm_degraded_count=llm_degraded_count)
-        symbols = [symbol for symbol, _ in candidate_items]
-        candidates = [candidate for _, candidate in candidate_items]
+            self.uow.commit()
+            self.uow.refresh(run)
+            return run, RecommendationService.RunMeta(llm_name, llm_degraded_count, 0)
+
         bars_by_symbol = self._bars_by_symbol(symbols)
         enabled_keys = self._enabled_strategy_keys()
 
         strategy_run = StrategyRun(scope="batch", symbol="", status="completed")
-        self.db.add(strategy_run)
-        self.db.flush()
+        self.uow.session.add(strategy_run)
+        self.uow.flush()
 
         grouped_signals: dict[str, list[StrategySignal]] = defaultdict(list)
         for symbol in symbols:
-            quote = latest_quotes.get(symbol)
-            quote_context = (
-                {
+            quote = latest_quotes[symbol]
+            context = {
+                "market_state": market_state,
+                "quote": {
                     "price": quote.price,
                     "change_pct": quote.change_pct,
                     "volume": quote.volume,
                     "amount": quote.amount,
-                }
-                if quote
-                else {}
-            )
-            context = {
-                "market_state": market_state,
-                "quote": quote_context,
+                    "high": quote.price,
+                    "low": quote.price,
+                    "open": quote.price,
+                },
                 "daily_bars": bars_by_symbol.get(symbol, []),
             }
-            outputs = self.registry.evaluate(symbol=symbol, strategy_keys=enabled_keys, context=context)
-            for output in outputs:
+            for output in self.registry.evaluate(symbol=symbol, strategy_keys=enabled_keys, context=context):
                 row = StrategySignal(
                     strategy_run_id=strategy_run.id,
                     symbol=symbol,
@@ -252,34 +233,40 @@ class RecommendationService:
                     hit=output.hit,
                     score=output.score,
                     confidence=output.confidence,
-                    reasons=json.dumps(output.reasons, ensure_ascii=True),
-                    risk_tags=json.dumps(output.risk_tags, ensure_ascii=True),
-                    feature_snapshot=json.dumps(output.feature_snapshot, ensure_ascii=True),
+                    reasons=dumps_json(output.reasons),
+                    risk_tags=dumps_json(output.risk_tags),
+                    feature_snapshot=dumps_json(output.feature_snapshot),
                     market_fit_score=output.market_fit_score,
-                    conflict_tags=json.dumps(output.conflict_tags, ensure_ascii=True),
-                    created_at=datetime.utcnow(),
+                    conflict_tags=dumps_json(output.conflict_tags),
+                    created_at=utcnow(),
                 )
-                self.db.add(row)
+                self.uow.session.add(row)
                 grouped_signals[symbol].append(row)
 
         rows: list[RecommendationResult] = []
-        for normalized_symbol, c in candidate_items:
-            signals = grouped_signals.get(normalized_symbol, [])
-            hit_signals = [s for s in signals if s.hit]
-            candidate_risks = _loads_json_list(c.risk_hints)
-            signal_risks = []
-            conflict_tags = []
-            for signal in hit_signals:
-                signal_risks.extend(_loads_json_list(signal.risk_tags))
-                conflict_tags.extend(_loads_json_list(signal.conflict_tags))
-            total_risk_tags = sorted(set(candidate_risks + signal_risks + conflict_tags))
+        for symbol in symbols:
+            candidate = unique[symbol]
+            signals = grouped_signals.get(symbol, [])
+            hit_signals = [signal for signal in signals if signal.hit]
 
-            strategy_strength = mean([s.score for s in hit_signals]) if hit_signals else 0.0
-            avg_market_fit = mean([s.market_fit_score for s in hit_signals]) if hit_signals else 0.0
-            resonance_score = _clip(len(hit_signals) * 8.0 + strategy_strength * 0.4 + avg_market_fit * 20.0, 0.0, 100.0)
-            quant_score = round(_clip(c.base_score * 0.45 + strategy_strength * 0.35 + resonance_score * 0.2, 0.0, 100.0), 2)
+            signal_risks: list[str] = []
+            conflict_tags: list[str] = []
+            for signal in hit_signals:
+                signal_risks.extend(loads_json_list(signal.risk_tags))
+                conflict_tags.extend(loads_json_list(signal.conflict_tags))
+            total_risk_tags = sorted(set(loads_json_list(candidate.risk_hints) + signal_risks + conflict_tags))
+
+            strategy_strength = mean([signal.score for signal in hit_signals]) if hit_signals else 0.0
+            avg_market_fit = mean([signal.market_fit_score for signal in hit_signals]) if hit_signals else 0.0
+            resonance_score = _clip(
+                len(hit_signals) * 8.0 + strategy_strength * 0.4 + avg_market_fit * 20.0, 0.0, 100.0
+            )
+            quant_score = round(
+                _clip(candidate.base_score * 0.45 + strategy_strength * 0.35 + resonance_score * 0.2, 0.0, 100.0),
+                2,
+            )
             sorted_hits = sorted(hit_signals, key=lambda item: item.score, reverse=True)
-            hit_keys = [s.strategy_key for s in sorted_hits][:8]
+            hit_keys = [signal.strategy_key for signal in sorted_hits][:8]
 
             risk_score_value, risk_notes = _risk_from_tags(total_risk_tags, market_state)
             risk_score = round(risk_score_value, 2)
@@ -289,7 +276,7 @@ class RecommendationService:
             llm_counter_args: list[str] = []
             if llm is not None:
                 llm_result = llm.explain(
-                    symbol=normalized_symbol,
+                    symbol=symbol,
                     market_state=market_state,
                     quant_score=quant_score,
                     risk_score=risk_score,
@@ -306,7 +293,7 @@ class RecommendationService:
             level = _to_level(total)
 
             reasons = [
-                f"候选基础分={round(c.base_score, 2)}",
+                f"候选基础分={round(candidate.base_score, 2)}",
                 f"战法命中={len(hit_signals)}",
                 f"市场状态={market_state}",
                 f"共振分={round(resonance_score, 2)}",
@@ -317,32 +304,58 @@ class RecommendationService:
 
             row = RecommendationResult(
                 recommendation_run_id=run.id,
-                symbol=normalized_symbol,
+                symbol=symbol,
                 final_rank=0,
                 recommendation_level=level,
                 total_score=total,
                 quant_score=quant_score,
                 risk_score=risk_score,
                 llm_score_adjustment=llm_adj,
-                hit_strategies=json.dumps(hit_keys, ensure_ascii=True),
-                reasons=json.dumps(reasons, ensure_ascii=True),
+                hit_strategies=dumps_json(hit_keys),
+                reasons=dumps_json(reasons),
                 llm_explanation=llm_explanation,
-                counter_arguments=json.dumps(counter_arguments, ensure_ascii=True),
-                risk_tags=json.dumps(total_risk_tags, ensure_ascii=True),
+                counter_arguments=dumps_json(counter_arguments),
+                risk_tags=dumps_json(total_risk_tags),
                 action_suggestion=self._action_suggestion(level, market_state, risk_score),
-                confidence_level=round(_clip(0.25 + quant_score / 130.0 - risk_score / 250.0 + len(hit_signals) * 0.02, 0.05, 0.98), 2),
-                created_at=datetime.utcnow(),
+                confidence_level=round(
+                    _clip(
+                        0.25 + quant_score / 130.0 - risk_score / 250.0 + len(hit_signals) * 0.02,
+                        0.05,
+                        0.98,
+                    ),
+                    2,
+                ),
+                created_at=utcnow(),
             )
             rows.append(row)
 
-        rows.sort(key=lambda x: x.total_score, reverse=True)
-        for idx, row in enumerate(rows, start=1):
-            row.final_rank = idx
-            self.db.add(row)
-            append_replay_record(
-                self.db,
+        rows.sort(key=lambda item: item.total_score, reverse=True)
+        trade_date = trading_day()
+        for index, row in enumerate(rows, start=1):
+            row.final_rank = index
+            self.uow.session.add(row)
+            self.uow.session.add(
+                RecommendationSnapshot(
+                    recommendation_run_id=run.id,
+                    symbol=row.symbol,
+                    trade_date=trade_date,
+                    recommendation_level=row.recommendation_level,
+                    total_score=row.total_score,
+                    snapshot_json=dumps_json(
+                        {
+                            "hit_strategies": json.loads(row.hit_strategies),
+                            "reasons": json.loads(row.reasons),
+                            "risk_tags": json.loads(row.risk_tags),
+                            "action_suggestion": row.action_suggestion,
+                            "market_state": market_state,
+                        }
+                    ),
+                )
+            )
+            hit_keys = json.loads(row.hit_strategies)
+            self.uow.replay_records.append(
                 symbol=row.symbol,
-                strategy_key=(json.loads(row.hit_strategies)[0] if json.loads(row.hit_strategies) else ""),
+                strategy_key=hit_keys[0] if hit_keys else "",
                 recommendation_level=row.recommendation_level,
                 source_type="recommendation",
                 payload={
@@ -356,10 +369,11 @@ class RecommendationService:
                     "is_paper": False,
                     "is_live": False,
                 },
+                trade_date=trade_date,
             )
 
         write_audit(
-            self.db,
+            self.uow.audit_logs,
             action="recommendation.run",
             detail=(
                 f"run_id={run.id}; strategy_run_id={strategy_run.id}; "
@@ -367,18 +381,15 @@ class RecommendationService:
                 f"llm_provider={llm_name}; llm_degraded={llm_degraded_count}; items={len(rows)}"
             ),
         )
-        self.db.commit()
-        self.db.refresh(run)
-        return run, RecommendationService.RunMeta(llm_provider=llm_name, llm_degraded_count=llm_degraded_count)
+        self.uow.commit()
+        self.uow.refresh(run)
+        return run, RecommendationService.RunMeta(llm_name, llm_degraded_count, len(rows))
 
     def latest(self) -> list[RecommendationResult]:
-        run = self.db.scalar(select(RecommendationRun).order_by(desc(RecommendationRun.created_at)))
+        run = self.uow.recommendation_runs.latest()
         if run is None:
             return []
-        return list(
-            self.db.scalars(
-                select(RecommendationResult)
-                .where(RecommendationResult.recommendation_run_id == run.id)
-                .order_by(RecommendationResult.final_rank)
-            ).all()
-        )
+        return self.uow.recommendations.for_run(run.id)
+
+    def history_for_symbol(self, symbol: str, limit: int = 50) -> list[RecommendationSnapshot]:
+        return self.uow.recommendation_snapshots.for_symbol(symbol, limit=limit)

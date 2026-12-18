@@ -1,23 +1,21 @@
-import os
+"""Compatibility re-export of the database session helpers."""
 
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
+from stock_db.session import (
+    SessionLocal,
+    engine,
+    get_engine,
+    get_session,
+    get_session_factory,
+    reset_engine,
+    session_scope,
+)
 
-from app.core.config import settings
-
-
-connect_args = {"check_same_thread": False} if settings.database_url.startswith("sqlite") else {}
-engine_kwargs: dict = {"future": True, "connect_args": connect_args}
-
-if settings.database_url.startswith("sqlite:///:memory:"):
-    # Use a single shared in-memory connection so tests and app sessions see the same schema/data.
-    engine_kwargs["poolclass"] = StaticPool
-elif settings.database_url.startswith("sqlite:///"):
-    db_file = settings.database_url.replace("sqlite:///", "", 1)
-    db_dir = os.path.dirname(db_file)
-    if db_dir:
-        os.makedirs(db_dir, exist_ok=True)
-
-engine = create_engine(settings.database_url, **engine_kwargs)
-SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, future=True)
+__all__ = [
+    "SessionLocal",
+    "engine",
+    "get_engine",
+    "get_session",
+    "get_session_factory",
+    "reset_engine",
+    "session_scope",
+]

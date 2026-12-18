@@ -1,0 +1,274 @@
+"""Unit tests for the domain rules.
+
+These exercise the decision logic directly, without going through HTTP, so a
+failure points at the rule rather than at the transport layer.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+
+import pytest
+
+from stock_common.clock import MARKET_TIMEZONE, trading_day
+from stock_common.errors import ConflictError
+from stock_db.models import DailyBar, RealtimeQuote
+from stock_db.repositories.unit_of_work import UnitOfWork
+from stock_db.session import SessionLocal
+from paper_trading_core.paper_trading import PaperTradingService
+from risk_core.risk import RiskService
+from strategy_core.strategy_engine import StrategyRegistry
+from recommendation_core.llm_explainer import MockLLMExplainer, get_llm_explainer
+
+
+@pytest.fixture()
+def uow() -> UnitOfWork:
+    session = SessionLocal()
+    work = UnitOfWork.for_session(session)
+    yield work
+    session.close()
+
+
+# ----------------------------------------------------------------------
+# risk engine
+# ----------------------------------------------------------------------
+def test_kill_switch_hard_rejects_every_order(uow: UnitOfWork) -> None:
+    service = RiskService(uow)
+    service.set_kill_switch(True, "test")
+    result = service.evaluate_order("000001", "buy", 10.0, 100, recommendation_level="A")
+    assert result["decision"] == "reject"
+    assert "kill_switch_enabled" in result["hard_reject_rules"]
+
+
+def test_insufficient_cash_is_rejected(uow: UnitOfWork) -> None:
+    service = RiskService(uow)
+    service.update_config({"max_single_order_amount": 10_000_000})
+    result = service.evaluate_order("000001", "buy", 10.0, 200_000, recommendation_level="A")
+    assert result["decision"] == "reject"
+    assert "insufficient_cash" in result["hard_reject_rules"]
+
+
+def test_low_recommendation_level_requires_manual_acknowledgement(uow: UnitOfWork) -> None:
+    service = RiskService(uow)
+    service.set_kill_switch(False, "test")
+    service.update_config({"min_recommendation_level": "B"})
+    blocked = service.evaluate_order("000001", "buy", 10.0, 100, recommendation_level="C")
+    assert blocked["decision"] == "manual_review_required"
+    assert "recommendation_level_low" in blocked["manual_review_rules"]
+    assert blocked["requires_manual_ack"] is True
+
+    acknowledged = service.evaluate_order(
+        "000001", "buy", 10.0, 100, recommendation_level="C", manual_ack=True
+    )
+    assert acknowledged["decision"] != "manual_review_required"
+
+
+def test_position_ratio_limit_rejects_an_oversized_buy(uow: UnitOfWork) -> None:
+    service = RiskService(uow)
+    service.set_kill_switch(False, "test")
+    service.update_config({"max_single_order_amount": 10_000_000, "max_position_ratio": 0.01})
+    result = service.evaluate_order("000001", "buy", 10.0, 50_000, recommendation_level="A")
+    assert result["decision"] == "reject"
+    assert "position_ratio_exceeded" in result["hard_reject_rules"]
+
+
+def test_selling_more_than_the_position_is_rejected(uow: UnitOfWork) -> None:
+    service = RiskService(uow)
+    service.set_kill_switch(False, "test")
+    result = service.evaluate_order("000001", "sell", 10.0, 100, recommendation_level="A")
+    assert result["decision"] == "reject"
+    assert "insufficient_position" in result["hard_reject_rules"]
+
+
+def test_daily_counters_use_the_market_day_boundary(uow: UnitOfWork) -> None:
+    service = RiskService(uow)
+    boundary = service._market_day_start_utc()
+    assert boundary.tzinfo is None
+    local_start = datetime.combine(trading_day(), datetime.min.time(), tzinfo=MARKET_TIMEZONE)
+    assert boundary == local_start.astimezone(tz=None).replace(tzinfo=None) or boundary.hour == 16
+
+
+# ----------------------------------------------------------------------
+# paper trading matching engine
+# ----------------------------------------------------------------------
+def _seed_quote(uow: UnitOfWork, symbol: str, price: float) -> None:
+    uow.session.add(
+        RealtimeQuote(
+            symbol=symbol,
+            quote_time=datetime(2026, 3, 17, 3, 0),
+            price=price,
+            change_pct=1.0,
+            volume=10_000,
+            amount=price * 10_000,
+            source_provider="mock",
+        )
+    )
+    uow.commit()
+
+
+def test_limit_buy_below_the_market_price_does_not_fill(uow: UnitOfWork) -> None:
+    _seed_quote(uow, "000001", 12.0)
+    service = PaperTradingService(uow)
+    order = service.place_order("000001", "buy", 10.0, 100, recommendation_level="A")
+    assert order.status == "submitted"
+    assert uow.paper_trades.recent() == []
+
+
+def test_limit_buy_at_or_below_the_market_price_fills(uow: UnitOfWork) -> None:
+    _seed_quote(uow, "000001", 10.0)
+    service = PaperTradingService(uow)
+    order = service.place_order("000001", "buy", 10.0, 100, recommendation_level="A")
+    assert order.status == "filled"
+    trades = uow.paper_trades.recent()
+    assert len(trades) == 1
+    assert trades[0].quantity == 100
+
+
+def test_limit_sell_above_the_market_price_does_not_fill(uow: UnitOfWork) -> None:
+    _seed_quote(uow, "000001", 10.0)
+    service = PaperTradingService(uow)
+    service.place_order("000001", "buy", 10.0, 100, recommendation_level="A")
+    order = service.place_order("000001", "sell", 12.0, 100, recommendation_level="A")
+    assert order.status != "filled"
+
+
+def test_order_without_a_market_price_stays_pending(uow: UnitOfWork) -> None:
+    service = PaperTradingService(uow)
+    order = service.place_order("000001", "buy", 10.0, 100, recommendation_level="A")
+    assert order.status == "submitted"
+    assert uow.paper_trades.recent() == []
+
+
+def test_buy_below_one_lot_is_not_matched(uow: UnitOfWork) -> None:
+    _seed_quote(uow, "000001", 10.0)
+    service = PaperTradingService(uow)
+    order = service.place_order("000001", "buy", 10.0, 50, recommendation_level="A")
+    assert order.status == "submitted"
+
+
+def test_cash_and_position_stay_in_sync_after_a_fill(uow: UnitOfWork) -> None:
+    _seed_quote(uow, "000001", 10.0)
+    service = PaperTradingService(uow)
+    service.place_order("000001", "buy", 10.0, 100, recommendation_level="A")
+    account = uow.paper_accounts.default()
+    position = uow.paper_positions.get(account.id, "000001")
+    assert position.quantity == 100
+    assert position.avg_price > 0
+    assert account.cash < account.initial_cash
+    assert account.total_assets == pytest.approx(account.cash + account.market_value, rel=1e-6)
+
+
+# ----------------------------------------------------------------------
+# backtest
+# ----------------------------------------------------------------------
+def test_backtest_refuses_to_run_without_enough_history(uow: UnitOfWork) -> None:
+    from backtest_core.backtest import BacktestService
+
+    with pytest.raises(ConflictError):
+        BacktestService(uow).run({"symbol": "000001", "name": "too-short"})
+
+
+def test_backtest_runs_on_persisted_provider_matched_bars(uow: UnitOfWork) -> None:
+    from backtest_core.backtest import BacktestService
+
+    start = date(2026, 1, 1)
+    for offset in range(40):
+        uow.session.add(
+            DailyBar(
+                symbol="000001",
+                trade_date=start + timedelta(days=offset),
+                open=10.0,
+                high=10.5,
+                low=9.5,
+                close=10.1 + offset * 0.02,
+                volume=1000,
+                amount=10100,
+                source_provider="mock",
+            )
+        )
+    uow.commit()
+
+    job = BacktestService(uow).run({"symbol": "000001", "name": "unit-bt"})
+    report = BacktestService(uow).report(job.id)
+    assert report is not None
+    metrics = BacktestService(uow).report_detail(job.id)["metrics"]
+    for key in ("total_return", "sharpe", "max_drawdown", "win_rate", "total_trades"):
+        assert key in metrics
+
+
+# ----------------------------------------------------------------------
+# strategy engine
+# ----------------------------------------------------------------------
+def test_registry_exposes_the_full_strategy_catalogue() -> None:
+    registry = StrategyRegistry()
+    strategies = registry.list_strategies()
+    assert len(strategies) >= 20
+    keys = {strategy.strategy_key for strategy in strategies}
+    assert "first_board_breakout" in keys
+    assert "platform_breakout" in keys
+
+
+def test_strategy_output_carries_the_required_fields() -> None:
+    registry = StrategyRegistry()
+    context = {
+        "market_state": "bullish",
+        "quote": {"price": 10.0, "change_pct": 5.0, "volume": 5000, "amount": 50_000},
+        "daily_bars": [
+            {"trade_date": f"2026-03-{index:02d}", "open": 9.5, "high": 10.5, "low": 9.2, "close": 10.0 + index * 0.01, "volume": 1000, "amount": 10_000}
+            for index in range(1, 31)
+        ],
+    }
+    results = registry.evaluate(symbol="000001", strategy_keys=None, context=context)
+    assert len(results) >= 20
+    for result in results:
+        assert isinstance(result.hit, bool)
+        assert 0.0 <= result.score <= 100.0
+        assert 0.0 <= result.confidence <= 1.0
+        assert isinstance(result.reasons, list)
+        assert isinstance(result.risk_tags, list)
+        assert isinstance(result.conflict_tags, list)
+        assert isinstance(result.feature_snapshot, dict)
+
+
+def test_panic_market_state_lowers_the_hit_threshold() -> None:
+    registry = StrategyRegistry()
+    context = {
+        "market_state": "panic",
+        "quote": {"price": 10.0, "change_pct": 4.0, "volume": 5000, "amount": 50_000},
+        "daily_bars": [],
+    }
+    panic = {item.strategy_key: item for item in registry.evaluate("000001", None, context)}
+    context["market_state"] = "bullish"
+    bullish = {item.strategy_key: item for item in registry.evaluate("000001", None, context)}
+    assert panic["first_board_breakout"].score <= bullish["first_board_breakout"].score
+
+
+# ----------------------------------------------------------------------
+# llm explainer
+# ----------------------------------------------------------------------
+def test_mock_explainer_never_changes_the_score() -> None:
+    result = MockLLMExplainer().explain(
+        symbol="000001",
+        market_state="neutral",
+        quant_score=70.0,
+        risk_score=10.0,
+        hit_strategies=["platform_breakout"],
+        risk_tags=[],
+    )
+    assert result.adjustment == 0.0
+    assert result.degraded is False
+    assert "MOCK" in result.explanation
+
+
+def test_openai_explainer_degrades_without_an_api_key() -> None:
+    explainer = get_llm_explainer("openai_compat")
+    result = explainer.explain(
+        symbol="000001",
+        market_state="neutral",
+        quant_score=70.0,
+        risk_score=10.0,
+        hit_strategies=[],
+        risk_tags=[],
+    )
+    assert result.degraded is True
+    assert result.adjustment == 0.0

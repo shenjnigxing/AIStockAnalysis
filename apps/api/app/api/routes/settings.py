@@ -1,26 +1,30 @@
-from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+"""Settings centre endpoints."""
 
-from app.api.deps import get_db
-from app.services.system_ops import SettingsService
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends
+
+from app import container
+from app.api.deps import get_uow
+from app.schemas.ops import SettingsUpdateRequest
+from stock_db.repositories.unit_of_work import UnitOfWork
 
 router = APIRouter()
 
 
 @router.get("")
-def settings_get(db: Session = Depends(get_db)) -> dict:
-    rows = SettingsService(db).get_all()
-    items = [{"config_key": r.config_key, "config_value": r.config_value} for r in rows]
+def settings_get(uow: UnitOfWork = Depends(get_uow)) -> dict:
+    rows = container.settings_service(uow).get_all()
+    items = [{"config_key": row.config_key, "config_value": row.config_value} for row in rows]
     return {"count": len(items), "items": items}
 
 
 @router.post("/update")
-def settings_update(payload: dict, db: Session = Depends(get_db)) -> dict:
-    row = SettingsService(db).update(payload["config_key"], payload.get("config_value", {}))
+def settings_update(payload: SettingsUpdateRequest, uow: UnitOfWork = Depends(get_uow)) -> dict:
+    row = container.settings_service(uow).update(payload.config_key, payload.config_value)
     return {"config_key": row.config_key, "config_value": row.config_value}
 
 
 @router.post("/reset-default")
-def settings_reset(db: Session = Depends(get_db)) -> dict:
-    defaults = SettingsService(db).reset_default()
-    return {"defaults": defaults}
+def settings_reset(uow: UnitOfWork = Depends(get_uow)) -> dict:
+    return {"defaults": container.settings_service(uow).reset_default()}

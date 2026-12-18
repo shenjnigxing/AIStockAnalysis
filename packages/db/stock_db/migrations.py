@@ -1,0 +1,232 @@
+"""Versioned schema migrations.
+
+The previous implementation created tables with create_all and then patched
+columns with hand-written ALTER TABLE statements. That breaks as soon as a
+column is added to any table other than the four hard-coded ones, and it
+cannot express a data backfill.
+
+This module keeps an ordered list of migrations, records the applied version
+in schema_migrations and runs only what is missing. Re-running is safe.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from sqlalchemy import inspect, text
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
+
+from stock_common.clock import utcnow
+from stock_db.base import Base
+from stock_db.models import SchemaMigration
+from stock_db.session import get_engine, get_session_factory
+
+
+@dataclass(frozen=True)
+class Migration:
+    """One ordered schema change."""
+
+    version: int
+    name: str
+    statements: tuple[str, ...] = field(default_factory=tuple)
+
+
+MIGRATIONS: tuple[Migration, ...] = (
+    Migration(1, "baseline_schema", ()),
+    Migration(
+        2,
+        "add_source_provider",
+        (
+            "ALTER TABLE daily_bars ADD COLUMN source_provider VARCHAR(32) NOT NULL DEFAULT 'unknown'",
+            "ALTER TABLE minute_bars ADD COLUMN source_provider VARCHAR(32) NOT NULL DEFAULT 'unknown'",
+            "ALTER TABLE realtime_quotes ADD COLUMN source_provider VARCHAR(32) NOT NULL DEFAULT 'unknown'",
+            "ALTER TABLE screener_runs ADD COLUMN source_provider VARCHAR(32) NOT NULL DEFAULT 'unknown'",
+        ),
+    ),
+    Migration(
+        3,
+        "add_event_feeds",
+        (
+            """
+            CREATE TABLE IF NOT EXISTS event_feeds (
+                id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                symbol VARCHAR(16) NOT NULL,
+                event_date DATE NOT NULL,
+                event_type VARCHAR(32) NOT NULL DEFAULT 'announcement',
+                title VARCHAR(256) NOT NULL DEFAULT '',
+                detail TEXT NOT NULL DEFAULT '',
+                source_provider VARCHAR(32) NOT NULL DEFAULT 'unknown',
+                created_at DATETIME NOT NULL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS ix_event_feeds_symbol ON event_feeds (symbol)",
+            "CREATE INDEX IF NOT EXISTS ix_event_feeds_event_date ON event_feeds (event_date)",
+        ),
+    ),
+    Migration(
+        4,
+        "add_replay_comments_and_live_whitelist",
+        (
+            """
+            CREATE TABLE IF NOT EXISTS replay_comments (
+                id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                replay_record_id INTEGER NOT NULL,
+                body TEXT NOT NULL DEFAULT '',
+                created_at DATETIME NOT NULL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS ix_replay_comments_record ON replay_comments (replay_record_id)",
+            """
+            CREATE TABLE IF NOT EXISTS strategy_live_whitelist (
+                id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                strategy_key VARCHAR(64) NOT NULL,
+                enabled BOOLEAN NOT NULL DEFAULT 0,
+                updated_at DATETIME NOT NULL
+            )
+            """,
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_live_whitelist_strategy ON strategy_live_whitelist (strategy_key)",
+        ),
+    ),
+    Migration(
+        5,
+        "add_paper_account_valuation_date",
+        ("ALTER TABLE paper_accounts ADD COLUMN last_valuation_date DATE",),
+    ),
+    Migration(
+        6,
+        "add_recommendation_snapshots_and_backtest_compare",
+        (
+            """
+            CREATE TABLE IF NOT EXISTS recommendation_snapshots (
+                id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                recommendation_run_id INTEGER NOT NULL,
+                symbol VARCHAR(16) NOT NULL,
+                trade_date DATE NOT NULL,
+                recommendation_level VARCHAR(8) NOT NULL DEFAULT 'C',
+                total_score FLOAT NOT NULL DEFAULT 0,
+                snapshot_json TEXT NOT NULL DEFAULT '{}',
+                created_at DATETIME NOT NULL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS ix_rec_snapshots_run ON recommendation_snapshots (recommendation_run_id)",
+            """
+            CREATE TABLE IF NOT EXISTS backtest_compare_records (
+                id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                base_job_id INTEGER NOT NULL,
+                compare_job_id INTEGER NOT NULL,
+                diff_json TEXT NOT NULL DEFAULT '{}',
+                created_at DATETIME NOT NULL
+            )
+            """,
+        ),
+    ),
+    Migration(
+        7,
+        "add_live_order_broker_id",
+        ("ALTER TABLE live_orders ADD COLUMN broker_order_id VARCHAR(64) NOT NULL DEFAULT ''",),
+    ),
+    Migration(
+        8,
+        "add_research_pipeline_runs",
+        (
+            """
+            CREATE TABLE IF NOT EXISTS research_pipeline_runs (
+                id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                status VARCHAR(32) NOT NULL DEFAULT 'completed',
+                market_state VARCHAR(16) NOT NULL DEFAULT 'neutral',
+                provider VARCHAR(32) NOT NULL DEFAULT 'unknown',
+                universe_json TEXT NOT NULL DEFAULT '[]',
+                steps_json TEXT NOT NULL DEFAULT '[]',
+                duration_ms INTEGER NOT NULL DEFAULT 0,
+                started_at DATETIME NOT NULL,
+                finished_at DATETIME,
+                created_at DATETIME NOT NULL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS ix_pipeline_runs_created ON research_pipeline_runs (created_at)",
+        ),
+    ),
+)
+
+LATEST_VERSION = max(item.version for item in MIGRATIONS)
+
+
+def _applied_versions(session: Session) -> set[int]:
+    rows = session.query(SchemaMigration.version).all()
+    return {int(row[0]) for row in rows}
+
+
+def run_migrations(session: Session | None = None) -> list[int]:
+    """Apply every pending migration and return the versions that ran."""
+    own_session = session is None
+    session = session or get_session_factory()()
+    try:
+        Base.metadata.create_all(bind=session.get_bind())
+        applied = _applied_versions(session)
+        executed: list[int] = []
+        for migration in sorted(MIGRATIONS, key=lambda item: item.version):
+            if migration.version in applied:
+                continue
+            for statement in migration.statements:
+                try:
+                    session.execute(text(statement))
+                except OperationalError:
+                    # Column or table already present: the migration is idempotent.
+                    session.rollback()
+                    session.add(
+                        SchemaMigration(
+                            version=migration.version,
+                            name=migration.name,
+                            applied_at=utcnow(),
+                        )
+                    )
+                    session.commit()
+                    break
+            else:
+                session.add(
+                    SchemaMigration(
+                        version=migration.version,
+                        name=migration.name,
+                        applied_at=utcnow(),
+                    )
+                )
+            session.commit()
+            executed.append(migration.version)
+        return executed
+    finally:
+        if own_session:
+            session.close()
+
+
+def current_version() -> int:
+    """Return the highest applied migration version."""
+    session = get_session_factory()()
+    try:
+        versions = _applied_versions(session)
+        return max(versions) if versions else 0
+    finally:
+        session.close()
+
+
+def pending_versions() -> list[int]:
+    """Return the migration versions that have not been applied yet."""
+    session = get_session_factory()()
+    try:
+        applied = _applied_versions(session)
+        return [m.version for m in MIGRATIONS if m.version not in applied]
+    finally:
+        session.close()
+
+
+def init_db() -> None:
+    """Create the schema and bring it up to the latest migration version."""
+    engine = get_engine()
+    Base.metadata.create_all(bind=engine)
+    run_migrations()
+
+
+def table_columns(table_name: str) -> set[str]:
+    """Return the column names of an existing table."""
+    inspector = inspect(get_engine())
+    return {column["name"] for column in inspector.get_columns(table_name)}

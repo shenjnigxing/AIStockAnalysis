@@ -1,33 +1,30 @@
+"""Replay link helper.
+
+Writes a replay entry for the current unit of work. The trade date is the
+market trading day, not the machine's local date.
+"""
+
 from __future__ import annotations
 
-import json
-from datetime import date
+from typing import Any
 
-from sqlalchemy.orm import Session
-
-from app.db.models import ReplayRecord
+from stock_db.repositories.unit_of_work import UnitOfWork
 
 
 def append_replay_record(
-    db: Session,
+    uow: UnitOfWork,
     *,
     symbol: str,
     strategy_key: str,
     recommendation_level: str,
     source_type: str,
-    payload: dict,
+    payload: dict[str, Any],
 ) -> None:
-    record = {
-        "source_type": source_type,
-        **payload,
-    }
-    db.add(
-        ReplayRecord(
-            trade_date=date.today(),
-            symbol=symbol,
-            strategy_key=strategy_key or "",
-            recommendation_level=(recommendation_level or "C").upper(),
-            record_json=json.dumps(record, ensure_ascii=True),
-        )
+    """Append a replay entry for the current market day."""
+    uow.replay_records.append(
+        symbol=symbol,
+        strategy_key=strategy_key,
+        recommendation_level=recommendation_level,
+        source_type=source_type,
+        payload=payload,
     )
-

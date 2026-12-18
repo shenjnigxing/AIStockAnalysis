@@ -1,0 +1,73 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stock-assistant"
+version = "0.2.0"
+description = "Personal stock research, recommendation, backtest and trading assistant"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "fastapi==0.115.0",
+    "uvicorn==0.30.6",
+    "httpx==0.27.2",
+    "sqlalchemy==2.0.36",
+    "pydantic==2.9.2",
+    "pydantic-core==2.23.4",
+    "akshare==1.20.78",
+]
+
+[project.optional-dependencies]
+dev = ["pytest==8.3.3"]
+
+[tool.setuptools]
+# Explicit package mapping keeps the documented monorepo layout while making the
+# whole distribution importable with a single pip install -e .
+packages = [
+    "app",
+    "app.api",
+    "app.api.routes",
+    "app.core",
+    "app.db",
+    "app.schemas",
+    "stock_common",
+    "stock_config",
+    "stock_contracts",
+    "stock_logger",
+    "stock_db",
+    "stock_db.repositories",
+    "data_ingest",
+    "screener_core",
+    "strategy_core",
+    "recommendation_core",
+    "backtest_core",
+    "paper_trading_core",
+    "broker_adapter_core",
+    "risk_core",
+    "notification_core",
+    "research_core",
+]
+
+[tool.setuptools.package-dir]
+app = "apps/api/app"
+stock_common = "packages/common/stock_common"
+stock_config = "packages/config/stock_config"
+stock_contracts = "packages/contracts/stock_contracts"
+stock_logger = "packages/logger/stock_logger"
+stock_db = "packages/db/stock_db"
+data_ingest = "services/data-ingest/data_ingest"
+screener_core = "services/screener/screener_core"
+strategy_core = "services/strategy-engine/strategy_core"
+recommendation_core = "services/recommendation-engine/recommendation_core"
+backtest_core = "services/backtest-engine/backtest_core"
+paper_trading_core = "services/paper-trading/paper_trading_core"
+broker_adapter_core = "services/broker-adapter/broker_adapter_core"
+risk_core = "services/risk-engine/risk_core"
+notification_core = "services/notification-service/notification_core"
+research_core = "services/research-pipeline/research_core"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning"]

@@ -2,9 +2,9 @@ name: Quality checks
 
 on:
   push:
-    branches: [codex/alibaba-nav-algo-upgrade]
+    branches: [main, codex/alibaba-nav-algo-upgrade]
   pull_request:
-    branches: [codex/alibaba-nav-algo-upgrade]
+    branches: [main, codex/alibaba-nav-algo-upgrade]
 
 jobs:
   api-tests:
@@ -14,20 +14,21 @@ jobs:
       MARKET_DATA_PROVIDER: mock
       BROKER_PROVIDER: mock
       LLM_PROVIDER: mock
-      DATABASE_URL: sqlite:///./test_stock_assistant.db
-      PYTHONPATH: ${{ github.workspace }}/apps/api:${{ github.workspace }}/services/data-ingest:${{ github.workspace }}/services/recommendation-engine:${{ github.workspace }}/services/strategy-engine:${{ github.workspace }}/services/screener:${{ github.workspace }}/services/backtest-engine:${{ github.workspace }}/services/paper-trading:${{ github.workspace }}/services/risk-engine:${{ github.workspace }}/services/broker-adapter:${{ github.workspace }}/services/notification-service
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.11"
           cache: pip
           cache-dependency-path: apps/api/requirements.txt
       - name: Install API dependencies
         run: python -m pip install -r apps/api/requirements.txt
-      - name: Run API regression tests
-        working-directory: apps/api
-        run: python -m pytest -q tests
+      - name: Install the project distribution
+        run: python -m pip install -e ".[dev]"
+      - name: Run the full backend test suite
+        run: python -m pytest -q
+      - name: Check that the schema is up to date
+        run: python -c "from stock_db.migrations import pending_versions; assert not pending_versions(), pending_versions()"
 
   web-build:
     runs-on: ubuntu-latest

@@ -1,15 +1,32 @@
 param(
-  [switch]$RunTests
+  [switch]$RunTests,
+  [string]$Python = "python"
 )
 
-Write-Host "[bootstrap] installing web deps"
-Push-Location "apps/web"
-npm install
-Pop-Location
+$ErrorActionPreference = "Stop"
+$RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..")
 
-if ($RunTests) {
-  Write-Host "[bootstrap] running backend tests"
-  Push-Location "apps/api"
-  & 'D:\Users\sjx\Anaconda\envs\py311\python.exe' -m pytest -q
+Write-Host "[bootstrap] installing the backend distribution"
+& $Python -m pip install -e "$RepoRoot[dev]"
+
+Write-Host "[bootstrap] installing web dependencies"
+Push-Location (Join-Path $RepoRoot "apps\web")
+try {
+  npm install
+}
+finally {
   Pop-Location
 }
+
+if ($RunTests) {
+  Write-Host "[bootstrap] running the backend test suite"
+  Push-Location $RepoRoot
+  try {
+    & $Python -m pytest -q
+  }
+  finally {
+    Pop-Location
+  }
+}
+
+Write-Host "[bootstrap] done"

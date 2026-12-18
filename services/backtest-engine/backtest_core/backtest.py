@@ -1,13 +1,33 @@
-import json
+"""Backtest engine.
+
+The engine only replays persisted daily bars from the active market data
+provider. It never synthesises candles to pad a history, because a backtest
+over invented data is worse than no backtest at all.
+"""
+
+from __future__ import annotations
+
 from datetime import date, datetime
 from statistics import mean
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from stock_common.clock import utcnow
+from stock_common.errors import ConflictError
+from stock_common.json_utils import dumps_json, loads_json
+from stock_config.settings import settings
+from stock_db.models import (
+    BacktestEquityCurve,
+    BacktestJob,
+    BacktestReport,
+    BacktestTrade,
+)
+from stock_db.repositories.unit_of_work import UnitOfWork
+from stock_logger.audit import write_audit
 
-from app.core.config import settings
-from app.db.models import BacktestEquityCurve, BacktestJob, BacktestReport, BacktestTrade, DailyBar
-from app.services.audit import write_audit
+#: Minimum number of daily bars required to evaluate the strategy.
+MIN_BARS = 21
+
+#: Trading days per year, used for the annualised metrics.
+TRADING_DAYS_PER_YEAR = 252
 
 
 def _clip(value: float, low: float, high: float) -> float:
@@ -24,44 +44,43 @@ def _std(values: list[float]) -> float:
 
 def _max_drawdown(equity: list[float]) -> float:
     peak = 0.0
-    mdd = 0.0
+    drawdown = 0.0
     for value in equity:
         peak = max(peak, value)
         if peak > 0:
-            mdd = max(mdd, (peak - value) / peak)
-    return mdd
+            drawdown = max(drawdown, (peak - value) / peak)
+    return drawdown
 
 
 class BacktestService:
-    def __init__(self, db: Session) -> None:
-        self.db = db
+    """Runs a single-symbol, long-only backtest over persisted daily bars."""
 
-    def _load_bars(self, symbol: str, start_date: str | None, end_date: str | None) -> list[DailyBar]:
-        stmt = select(DailyBar).where(DailyBar.symbol == symbol, DailyBar.source_provider == settings.market_data_provider)
-        if start_date:
-            start_value = date.fromisoformat(start_date) if isinstance(start_date, str) else start_date
-            stmt = stmt.where(DailyBar.trade_date >= start_value)
-        if end_date:
-            end_value = date.fromisoformat(end_date) if isinstance(end_date, str) else end_date
-            stmt = stmt.where(DailyBar.trade_date <= end_value)
-        bars = list(self.db.scalars(stmt.order_by(DailyBar.trade_date)).all())
-        return bars
+    def __init__(self, uow: UnitOfWork) -> None:
+        self.uow = uow
+
+    def _load_bars(self, symbol: str, start_date: str | None, end_date: str | None) -> list:
+        provider = settings.effective_market_data_provider
+        start = date.fromisoformat(start_date) if isinstance(start_date, str) else start_date
+        end = date.fromisoformat(end_date) if isinstance(end_date, str) else end_date
+        return self.uow.daily_bars.between(symbol, provider, start_date=start, end_date=end)
 
     def run(self, payload: dict) -> BacktestJob:
-        name = payload.get("name", f"backtest-{datetime.utcnow().strftime('%Y%m%d%H%M%S')}")
+        name = payload.get("name") or f"backtest-{utcnow().strftime('%Y%m%d%H%M%S')}"
         symbol = str(payload.get("symbol", "000001"))
-        start_date = payload.get("start_date")
-        end_date = payload.get("end_date")
-        bars = self._load_bars(symbol=symbol, start_date=start_date, end_date=end_date)
-        if len(bars) < 21:
-            raise ValueError(
-                f"{symbol} 在所选区间只有 {len(bars)} 条已入库日线，至少需要 21 条才能执行该策略回测。"
+        bars = self._load_bars(symbol, payload.get("start_date"), payload.get("end_date"))
+        if len(bars) < MIN_BARS:
+            raise ConflictError(
+                f"{symbol} 在所选区间只有 {len(bars)} 条已入库日线，至少需要 {MIN_BARS} 条才能执行回测。"
                 "请先同步真实日线行情；系统不会生成模拟 K 线补齐历史数据。"
             )
 
-        job = BacktestJob(name=name, job_type=payload.get("type", "strategy"), params_json=json.dumps(payload, ensure_ascii=True))
-        self.db.add(job)
-        self.db.flush()
+        job = BacktestJob(
+            name=name,
+            job_type=payload.get("type", "strategy"),
+            params_json=dumps_json(payload),
+        )
+        self.uow.session.add(job)
+        self.uow.flush()
 
         init_cash = float(payload.get("initial_cash", 1_000_000))
         commission_rate = float(payload.get("commission", 0.0003))
@@ -86,14 +105,18 @@ class BacktestService:
         total_trade_days = max(1, len(bars))
 
         closes = [bar.close for bar in bars]
-        for idx, bar in enumerate(bars):
+        for index, bar in enumerate(bars):
             current_close = float(bar.close)
             benchmark_curve.append(current_close)
-            ma5 = mean(closes[max(0, idx - 4): idx + 1])
-            ma20 = mean(closes[max(0, idx - 19): idx + 1])
-            momentum = ((current_close - closes[max(0, idx - 5)]) / max(closes[max(0, idx - 5)], 1e-6)) if idx >= 5 else 0.0
+            ma5 = mean(closes[max(0, index - 4): index + 1])
+            ma20 = mean(closes[max(0, index - 19): index + 1])
+            momentum = (
+                (current_close - closes[max(0, index - 5)]) / max(closes[max(0, index - 5)], 1e-6)
+                if index >= 5
+                else 0.0
+            )
 
-            signal_buy = quantity == 0 and idx >= 20 and current_close > ma5 > ma20 and momentum > 0.01
+            signal_buy = quantity == 0 and index >= 20 and current_close > ma5 > ma20 and momentum > 0.01
             stop_by_loss = quantity > 0 and current_close <= avg_price * (1 - stop_loss)
             stop_by_gain = quantity > 0 and current_close >= avg_price * (1 + take_profit)
             trend_break = quantity > 0 and current_close < ma20
@@ -113,7 +136,7 @@ class BacktestService:
                         avg_price = exec_price
                         turnover_amount += gross
                         fee_total += commission
-                        self.db.add(
+                        self.uow.session.add(
                             BacktestTrade(
                                 job_id=job.id,
                                 symbol=symbol,
@@ -140,7 +163,7 @@ class BacktestService:
                     loss_trades += 1
                 trade_profits.append(pnl)
                 total_holding_days += holding_days
-                self.db.add(
+                self.uow.session.add(
                     BacktestTrade(
                         job_id=job.id,
                         symbol=symbol,
@@ -163,7 +186,7 @@ class BacktestService:
                 point_time=datetime.combine(bar.trade_date, datetime.min.time()),
                 equity=round(equity, 2),
             )
-            self.db.add(equity_point)
+            self.uow.session.add(equity_point)
 
         if quantity > 0:
             final_close = float(bars[-1].close)
@@ -182,7 +205,7 @@ class BacktestService:
                 loss_trades += 1
             trade_profits.append(pnl)
             total_holding_days += holding_days
-            self.db.add(
+            self.uow.session.add(
                 BacktestTrade(
                     job_id=job.id,
                     symbol=symbol,
@@ -193,7 +216,7 @@ class BacktestService:
                 )
             )
             quantity = 0
-            # The final equity point must include forced-liquidation slippage and fees.
+            # The final equity point must include forced-liquidation slippage.
             if equity_curve:
                 equity_curve[-1] = round(cash, 2)
                 equity_point.equity = round(cash, 2)
@@ -209,17 +232,21 @@ class BacktestService:
             for idx in range(1, len(equity_curve))
         ]
         downside_returns = [value for value in daily_returns if value < 0]
-        volatility = _std(daily_returns) * (252 ** 0.5)
-        downside_vol = _std(downside_returns) * (252 ** 0.5) if downside_returns else 0.0
-        annual_return = (1 + total_return) ** (252 / max(total_trade_days, 1)) - 1 if total_trade_days > 0 else 0.0
+        volatility = _std(daily_returns) * (TRADING_DAYS_PER_YEAR ** 0.5)
+        downside_vol = _std(downside_returns) * (TRADING_DAYS_PER_YEAR ** 0.5) if downside_returns else 0.0
+        annual_return = (
+            (1 + total_return) ** (TRADING_DAYS_PER_YEAR / max(total_trade_days, 1)) - 1
+            if total_trade_days > 0
+            else 0.0
+        )
         max_dd = _max_drawdown(equity_curve)
         sharpe = annual_return / max(volatility, 1e-6)
         sortino = annual_return / max(downside_vol, 1e-6)
         calmar = annual_return / max(max_dd, 1e-6)
         total_trades = win_trades + loss_trades
         win_rate = (win_trades / total_trades) if total_trades else 0.0
-        avg_profit = mean([value for value in trade_profits if value > 0]) if any(value > 0 for value in trade_profits) else 0.0
-        avg_loss = abs(mean([value for value in trade_profits if value < 0])) if any(value < 0 for value in trade_profits) else 0.0
+        avg_profit = mean([v for v in trade_profits if v > 0]) if any(v > 0 for v in trade_profits) else 0.0
+        avg_loss = abs(mean([v for v in trade_profits if v < 0])) if any(v < 0 for v in trade_profits) else 0.0
         pnl_ratio = (avg_profit / max(avg_loss, 1e-6)) if avg_profit and avg_loss else (1.0 if avg_profit else 0.0)
 
         metrics = {
@@ -240,36 +267,40 @@ class BacktestService:
             "total_trades": total_trades,
             "slippage_impact": round(slippage_rate, 4),
             "cost_impact": round(fee_total / max(init_cash, 1e-6), 4),
-            "capacity_hint": "low" if turnover_amount < init_cash * 1.2 else "medium" if turnover_amount < init_cash * 3.0 else "high",
+            "capacity_hint": (
+                "low" if turnover_amount < init_cash * 1.2 else "medium" if turnover_amount < init_cash * 3.0 else "high"
+            ),
         }
-        report = BacktestReport(job_id=job.id, metrics_json=json.dumps(metrics, ensure_ascii=True))
-        self.db.add(report)
+        self.uow.session.add(BacktestReport(job_id=job.id, metrics_json=dumps_json(metrics)))
         write_audit(
-            self.db,
+            self.uow.audit_logs,
             action="backtest.run",
             detail=f"job_id={job.id}; name={name}; symbol={symbol}; total_return={metrics['total_return']}",
         )
-        self.db.commit()
-        self.db.refresh(job)
+        self.uow.commit()
+        self.uow.refresh(job)
         return job
 
-    def jobs(self) -> list[BacktestJob]:
-        return list(self.db.scalars(select(BacktestJob).order_by(BacktestJob.created_at.desc())).all())
+    # ------------------------------------------------------------------
+    # queries
+    # ------------------------------------------------------------------
+    def jobs(self, limit: int = 50) -> list[BacktestJob]:
+        return self.uow.backtest_jobs.recent(limit=limit)
 
     def report(self, job_id: int) -> BacktestReport | None:
-        return self.db.scalar(select(BacktestReport).where(BacktestReport.job_id == job_id))
+        return self.uow.backtest_reports.for_job(job_id)
 
     def trades(self, job_id: int) -> list[BacktestTrade]:
-        return list(self.db.scalars(select(BacktestTrade).where(BacktestTrade.job_id == job_id)).all())
+        return self.uow.backtest_trades.for_job(job_id)
 
     def equity(self, job_id: int) -> list[BacktestEquityCurve]:
-        return list(self.db.scalars(select(BacktestEquityCurve).where(BacktestEquityCurve.job_id == job_id)).all())
+        return self.uow.backtest_equity_curves.for_job(job_id)
 
     def report_detail(self, job_id: int) -> dict | None:
         report = self.report(job_id)
         if report is None:
             return None
-        metrics = json.loads(report.metrics_json)
+        metrics = loads_json(report.metrics_json, default={})
         trades = self.trades(job_id)
         equities = sorted(self.equity(job_id), key=lambda item: item.point_time)
         if len(equities) < 2:
@@ -290,11 +321,10 @@ class BacktestService:
         peak = values[0]
         for idx, value in enumerate(values):
             peak = max(peak, value)
-            dd = (peak - value) / max(peak, 1e-6)
             rolling_drawdown.append(
                 {
                     "point_time": equities[idx].point_time.isoformat(),
-                    "drawdown": round(dd, 6),
+                    "drawdown": round((peak - value) / max(peak, 1e-6), 6),
                 }
             )
         buy_count = len([t for t in trades if t.side == "buy"])

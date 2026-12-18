@@ -5,6 +5,7 @@ export type ApiHealth = {
   broker_provider?: string;
   market_data_provider?: string;
   llm_provider?: string;
+  auth_enabled?: boolean;
 };
 
 export type RecommendationItem = {
@@ -12,7 +13,16 @@ export type RecommendationItem = {
   final_rank: number;
   recommendation_level: "A" | "B" | "C" | "D";
   total_score: number;
+  quant_score: number;
+  risk_score: number;
+  llm_score_adjustment: number;
+  hit_strategies: string[];
+  reasons: string[];
+  llm_explanation: string;
+  counter_arguments: string[];
+  risk_tags: string[];
   action_suggestion: string;
+  confidence_level: number;
 };
 
 export type ScreenerCandidate = {
@@ -43,6 +53,7 @@ export type InitStatus = {
   steps: string[];
   done: string[];
   finished: boolean;
+  missing?: string[];
 };
 
 export type SettingItem = {
@@ -173,4 +184,30 @@ export type BacktestReportDetail = {
       avg_trade_notional: number;
     };
   };
+};
+
+export type PipelineStep = {
+  step: string;
+  label: string;
+  status: string;
+  duration_ms: number;
+  detail: string;
+  metrics: Record<string, unknown>;
+};
+
+export type PipelineReport = {
+  status: string;
+  provider: string;
+  market_state: string;
+  universe: string[];
+  steps: PipelineStep[];
+  duration_ms: number;
+  completed_steps: number;
+  failed_steps: number;
+};
+
+export type PipelineLatest = {
+  has_run: boolean;
+  count: number;
+  items: Array<PipelineReport & { id: number; created_at: string }>;
 };

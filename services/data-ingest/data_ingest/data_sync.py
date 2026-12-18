@@ -1,127 +1,28 @@
+"""Incremental, idempotent, resumable data synchronisation.
+
+Every write goes through the repository layer; the service owns the business
+rules (checkpointing, validation, quality issues) and the unit of work owns
+the transaction.
+"""
+
+from __future__ import annotations
+
 import json
 import logging
 from datetime import date, datetime, timedelta
 from typing import Any, Callable
 
-from sqlalchemy import desc, select
-from sqlalchemy.orm import Session
-
-from app.core.config import settings
-from app.db.models import (
-    DailyBar,
-    DataQualityIssue,
-    MinuteBar,
-    RealtimeQuote,
-    StockMaster,
-    SyncCheckpoint,
-    SyncJob,
-)
-from app.services.audit import write_audit
-from app.services.adapters.market_data import AkshareMarketDataAdapter
+from stock_common.clock import trading_day, utcnow
+from stock_common.json_utils import dumps_json
+from stock_config.settings import settings
+from stock_db.models import SyncJob
+from stock_db.repositories.unit_of_work import UnitOfWork
+from stock_logger.audit import write_audit
 
 logger = logging.getLogger(__name__)
 
-
-def _upsert_stock_master(db: Session, rows: list[dict[str, Any]]) -> int:
-    count = 0
-    for row in rows:
-        item = db.scalar(select(StockMaster).where(StockMaster.symbol == row["symbol"]))
-        if item is None:
-            db.add(StockMaster(**row))
-        else:
-            item.name = row["name"]
-            item.market = row["market"]
-            item.is_active = row["is_active"]
-        count += 1
-    return count
-
-
-def _upsert_daily_bars(db: Session, rows: list[dict[str, Any]]) -> int:
-    count = 0
-    for row in rows:
-        item = db.scalar(
-            select(DailyBar).where(
-                DailyBar.symbol == row["symbol"],
-                DailyBar.trade_date == row["trade_date"],
-            )
-        )
-        if item is None:
-            db.add(DailyBar(**row))
-        else:
-            item.open = row["open"]
-            item.high = row["high"]
-            item.low = row["low"]
-            item.close = row["close"]
-            item.volume = row["volume"]
-            item.amount = row["amount"]
-            item.source_provider = row.get("source_provider", "unknown")
-        count += 1
-    return count
-
-
-def _upsert_minute_bars(db: Session, rows: list[dict[str, Any]]) -> int:
-    count = 0
-    for row in rows:
-        item = db.scalar(
-            select(MinuteBar).where(
-                MinuteBar.symbol == row["symbol"],
-                MinuteBar.bar_time == row["bar_time"],
-            )
-        )
-        if item is None:
-            db.add(MinuteBar(**row))
-        else:
-            item.open = row["open"]
-            item.high = row["high"]
-            item.low = row["low"]
-            item.close = row["close"]
-            item.volume = row["volume"]
-            item.amount = row["amount"]
-            item.source_provider = row.get("source_provider", "unknown")
-        count += 1
-    return count
-
-
-def _upsert_realtime_quotes(db: Session, rows: list[dict[str, Any]]) -> int:
-    count = 0
-    for row in rows:
-        item = db.scalar(
-            select(RealtimeQuote).where(
-                RealtimeQuote.symbol == row["symbol"],
-                RealtimeQuote.quote_time == row["quote_time"],
-            )
-        )
-        if item is None:
-            db.add(RealtimeQuote(**row))
-        else:
-            item.price = row["price"]
-            item.change_pct = row["change_pct"]
-            item.volume = row["volume"]
-            item.amount = row["amount"]
-            item.source_provider = row.get("source_provider", "unknown")
-        count += 1
-    return count
-
-
-def _get_or_create_checkpoint(db: Session, job_type: str, scope_key: str) -> SyncCheckpoint:
-    cp = db.scalar(
-        select(SyncCheckpoint).where(
-            SyncCheckpoint.job_type == job_type,
-            SyncCheckpoint.scope_key == scope_key,
-        )
-    )
-    if cp is None:
-        cp = SyncCheckpoint(job_type=job_type, scope_key=scope_key, checkpoint_value="")
-        db.add(cp)
-        db.flush()
-    return cp
-
-
-def _list_symbols(db: Session) -> list[str]:
-    symbols = db.scalars(select(StockMaster.symbol).where(StockMaster.is_active.is_(True)).limit(200)).all()
-    if not symbols:
-        raise RuntimeError("证券主数据为空，请先成功同步证券主数据，不能使用默认证券列表代替真实数据。")
-    return list(symbols)
+#: A symbol without this much daily history is not tradeable yet.
+MIN_HISTORY_DAYS = 21
 
 
 def _validate_ohlc_row(row: dict[str, Any]) -> bool:
@@ -129,172 +30,277 @@ def _validate_ohlc_row(row: dict[str, Any]) -> bool:
         return False
     if row["high"] < row["low"]:
         return False
+    if row["close"] <= 0:
+        return False
     return True
 
 
 class DataSyncService:
-    def __init__(self, db: Session) -> None:
-        self.db = db
-        self.adapter = AkshareMarketDataAdapter()
+    """Runs and tracks market data synchronisation jobs."""
 
-    def _run_job(self, job_type: str, params: dict[str, Any], runner: Callable[[SyncJob], dict[str, Any]]) -> SyncJob:
+    def __init__(self, uow: UnitOfWork) -> None:
+        self.uow = uow
+        self.adapter = self._build_adapter()
+
+    @staticmethod
+    def _build_adapter():
+        from data_ingest.market_data import AkshareMarketDataAdapter
+
+        return AkshareMarketDataAdapter()
+
+    # ------------------------------------------------------------------
+    # helpers
+    # ------------------------------------------------------------------
+    def _audit(self, action: str, detail: str) -> None:
+        write_audit(self.uow.audit_logs, action=action, detail=detail)
+
+    def _target_symbols(self, symbols: list[str] | None) -> list[str]:
+        if symbols:
+            return [str(symbol) for symbol in symbols]
+        resolved = self.uow.stock_master.active_symbols(limit=200)
+        if not resolved:
+            raise RuntimeError(
+                "证券主数据为空，请先成功同步证券主数据，不能使用默认证券列表代替真实数据。"
+            )
+        return resolved
+
+    def _run_job(
+        self,
+        job_type: str,
+        params: dict[str, Any],
+        runner: Callable[[SyncJob], dict[str, Any]],
+    ) -> SyncJob:
         job = SyncJob(
             job_type=job_type,
             status="running",
-            params_json=json.dumps(params, ensure_ascii=True, default=str),
-            started_at=datetime.utcnow(),
+            params_json=dumps_json(params),
+            started_at=utcnow(),
         )
-        self.db.add(job)
-        write_audit(self.db, action="data.sync.start", detail=f"job_type={job_type}; params={json.dumps(params, ensure_ascii=True, default=str)}")
-        self.db.commit()
-        self.db.refresh(job)
+        self.uow.session.add(job)
+        self._audit("data.sync.start", f"job_type={job_type}; params={dumps_json(params)}")
+        self.uow.commit()
+        self.uow.refresh(job)
         job_id = job.id
+
         try:
             result = runner(job)
             job.status = "completed"
-            job.result_json = json.dumps(result, ensure_ascii=True, default=str)
-            job.finished_at = datetime.utcnow()
-            write_audit(self.db, action="data.sync.completed", detail=f"job_id={job.id}; job_type={job_type}")
-            self.db.commit()
-            self.db.refresh(job)
+            job.result_json = dumps_json(result)
+            job.finished_at = utcnow()
+            self._audit("data.sync.completed", f"job_id={job_id}; job_type={job_type}")
+            self.uow.commit()
+            self.uow.refresh(job)
             return job
         except Exception as exc:
             logger.exception("Data sync job failed: job_id=%s job_type=%s", job_id, job_type)
-            self.db.rollback()
-            job = self.db.get(SyncJob, job_id)
-            assert job is not None
+            self.uow.rollback()
+            job = self.uow.sync_jobs.get(job_id)
+            if job is None:
+                raise
             job.status = "failed"
             job.error_message = str(exc)
-            job.finished_at = datetime.utcnow()
-            write_audit(self.db, action="data.sync.failed", detail=f"job_id={job.id}; job_type={job_type}; error={str(exc)}")
-            self.db.commit()
-            self.db.refresh(job)
+            job.finished_at = utcnow()
+            self._audit("data.sync.failed", f"job_id={job_id}; job_type={job_type}; error={exc}")
+            self.uow.commit()
+            self.uow.refresh(job)
             return job
 
+    # ------------------------------------------------------------------
+    # jobs
+    # ------------------------------------------------------------------
     def sync_master(self, force_full: bool = False) -> SyncJob:
         def runner(_: SyncJob) -> dict[str, Any]:
             rows = self.adapter.fetch_stock_master()
-            written = _upsert_stock_master(self.db, rows)
-            cp = _get_or_create_checkpoint(self.db, "master", "all")
-            cp.checkpoint_value = datetime.utcnow().isoformat()
-            self.db.commit()
-            return {"rows": written, "force_full": force_full}
+            written = self.uow.stock_master.upsert(rows)
+            checkpoint = self.uow.sync_checkpoints.get_or_create("master", "all")
+            checkpoint.checkpoint_value = utcnow().isoformat()
+            self.uow.commit()
+            return {"rows": written, "force_full": force_full, "provider": self.adapter.provider_name}
 
         return self._run_job("master", {"force_full": force_full}, runner)
 
-    def sync_daily(self, symbols: list[str] | None, start_date: date | None, end_date: date | None) -> SyncJob:
+    def sync_calendar(self, start_date: date | None, end_date: date | None) -> SyncJob:
         def runner(_: SyncJob) -> dict[str, Any]:
-            target_symbols = symbols or _list_symbols(self.db)
-            end = end_date or date.today()
+            end = end_date or trading_day()
+            start = start_date or (end - timedelta(days=30))
+            rows = self.adapter.fetch_trading_calendar(start, end)
+            written = self.uow.trading_calendar.upsert(rows)
+            self.uow.commit()
+            return {"rows": written, "start_date": start.isoformat(), "end_date": end.isoformat()}
+
+        return self._run_job(
+            "calendar",
+            {"start_date": start_date, "end_date": end_date},
+            runner,
+        )
+
+    def sync_daily(
+        self,
+        symbols: list[str] | None,
+        start_date: date | None,
+        end_date: date | None,
+    ) -> SyncJob:
+        def runner(_: SyncJob) -> dict[str, Any]:
+            target_symbols = self._target_symbols(symbols)
+            end = end_date or trading_day()
+            provider = settings.effective_market_data_provider
             total_rows = 0
+            failed: list[str] = []
+
             for symbol in target_symbols:
-                cp = _get_or_create_checkpoint(self.db, "daily", symbol)
-                default_start = date.today() - timedelta(days=7)
-                from_cp = date.fromisoformat(cp.checkpoint_value) + timedelta(days=1) if cp.checkpoint_value else default_start
-                start = start_date or from_cp
+                checkpoint = self.uow.sync_checkpoints.get_or_create("daily", symbol)
+                default_start = end - timedelta(days=7)
+                from_checkpoint = (
+                    date.fromisoformat(checkpoint.checkpoint_value) + timedelta(days=1)
+                    if checkpoint.checkpoint_value
+                    else default_start
+                )
+                start = start_date or from_checkpoint
                 if start > end:
                     continue
-                fetched_rows = [
-                    {**row, "source_provider": settings.market_data_provider}
-                    for row in self.adapter.fetch_daily_bars(symbol=symbol, start_date=start, end_date=end)
-                ]
-                if not fetched_rows:
-                    self.db.add(
-                        DataQualityIssue(
-                            issue_type="daily_sync_empty",
-                            symbol=symbol,
-                            detail=f"range={start.isoformat()}..{end.isoformat()}",
-                        )
+                try:
+                    fetched = self.adapter.fetch_daily_bars(symbol=symbol, start_date=start, end_date=end)
+                except Exception as exc:
+                    failed.append(symbol)
+                    self.uow.data_quality_issues.add(
+                        issue_type="daily_sync_failed",
+                        symbol=symbol,
+                        detail=f"range={start.isoformat()}..{end.isoformat()}; error={exc}",
                     )
+                    self.uow.commit()
+                    continue
+
+                if not fetched:
+                    self.uow.data_quality_issues.add(
+                        issue_type="daily_sync_empty",
+                        symbol=symbol,
+                        detail=f"range={start.isoformat()}..{end.isoformat()}",
+                    )
+
                 rows = []
-                for row in fetched_rows:
+                for row in fetched:
                     if not _validate_ohlc_row(row):
-                        self.db.add(
-                            DataQualityIssue(
-                                issue_type="invalid_ohlc",
-                                symbol=symbol,
-                                detail=f"date={row['trade_date']}",
-                            )
+                        self.uow.data_quality_issues.add(
+                            issue_type="invalid_ohlc",
+                            symbol=symbol,
+                            detail=f"date={row['trade_date']}",
                         )
                         continue
-                    rows.append(row)
-                total_rows += _upsert_daily_bars(self.db, rows)
-                cp.checkpoint_value = end.isoformat()
-                self.db.commit()
-            return {"rows": total_rows, "symbols": len(target_symbols)}
+                    rows.append({**row, "source_provider": provider})
+
+                total_rows += self.uow.daily_bars.upsert(rows)
+                checkpoint.checkpoint_value = end.isoformat()
+                self.uow.commit()
+
+            return {
+                "rows": total_rows,
+                "symbols": len(target_symbols),
+                "failed_symbols": failed,
+            }
 
         params = {"symbols": symbols, "start_date": start_date, "end_date": end_date}
         return self._run_job("daily", params, runner)
 
-    def sync_minute(self, symbols: list[str] | None, start_time: datetime | None, end_time: datetime | None) -> SyncJob:
+    def sync_minute(
+        self,
+        symbols: list[str] | None,
+        start_time: datetime | None,
+        end_time: datetime | None,
+    ) -> SyncJob:
         def runner(_: SyncJob) -> dict[str, Any]:
-            target_symbols = symbols or _list_symbols(self.db)
-            end = end_time or datetime.utcnow().replace(second=0, microsecond=0)
+            target_symbols = self._target_symbols(symbols)
+            end = end_time or utcnow().replace(second=0, microsecond=0)
+            provider = settings.effective_market_data_provider
             total_rows = 0
             for symbol in target_symbols:
-                cp = _get_or_create_checkpoint(self.db, "minute", symbol)
+                checkpoint = self.uow.sync_checkpoints.get_or_create("minute", symbol)
                 default_start = end - timedelta(minutes=30)
-                from_cp = (
-                    datetime.fromisoformat(cp.checkpoint_value) + timedelta(minutes=1)
-                    if cp.checkpoint_value
+                from_checkpoint = (
+                    datetime.fromisoformat(checkpoint.checkpoint_value) + timedelta(minutes=1)
+                    if checkpoint.checkpoint_value
                     else default_start
                 )
-                start = start_time or from_cp
+                start = start_time or from_checkpoint
                 if start > end:
                     continue
                 rows = [
-                    {**row, "source_provider": settings.market_data_provider}
+                    {**row, "source_provider": provider}
                     for row in self.adapter.fetch_minute_bars(symbol=symbol, start_time=start, end_time=end)
                 ]
-                total_rows += _upsert_minute_bars(self.db, rows)
-                cp.checkpoint_value = end.isoformat()
-                self.db.commit()
+                total_rows += self.uow.minute_bars.upsert(rows)
+                checkpoint.checkpoint_value = end.isoformat()
+                self.uow.commit()
             return {"rows": total_rows, "symbols": len(target_symbols)}
 
         params = {"symbols": symbols, "start_time": start_time, "end_time": end_time}
         return self._run_job("minute", params, runner)
 
-    def sync_realtime(self, symbols: list[str] | None) -> SyncJob:
+    def sync_realtime(self, symbols: list[str] | None, all_market: bool = False) -> SyncJob:
+        """Sync a realtime snapshot.
+
+        With ``all_market`` the whole market snapshot is stored (bounded by
+        MARKET_DATA_REALTIME_LIMIT) instead of a fixed symbol list, which is
+        what the research pipeline needs to pick its universe by liquidity.
+        """
         def runner(_: SyncJob) -> dict[str, Any]:
-            target_symbols = symbols or _list_symbols(self.db)
+            provider = settings.effective_market_data_provider
+            if all_market and not symbols:
+                target_symbols: list[str] = []
+            else:
+                target_symbols = self._target_symbols(symbols)
             rows = [
-                {**row, "source_provider": settings.market_data_provider}
+                {**row, "source_provider": provider}
                 for row in self.adapter.fetch_realtime_quotes(target_symbols)
             ]
-            written = _upsert_realtime_quotes(self.db, rows)
-            cp = _get_or_create_checkpoint(self.db, "realtime", "all")
-            cp.checkpoint_value = datetime.utcnow().isoformat()
-            self.db.commit()
-            return {"rows": written, "symbols": len(target_symbols)}
+            written = self.uow.realtime_quotes.upsert(rows)
+            checkpoint = self.uow.sync_checkpoints.get_or_create("realtime", "all")
+            checkpoint.checkpoint_value = utcnow().isoformat()
+            self.uow.commit()
+            return {
+                "rows": written,
+                "symbols": len(target_symbols),
+                "scope": "market" if all_market and not symbols else "symbols",
+            }
 
-        return self._run_job("realtime", {"symbols": symbols}, runner)
+        return self._run_job("realtime", {"symbols": symbols, "all_market": all_market}, runner)
 
+    # ------------------------------------------------------------------
+    # queries
+    # ------------------------------------------------------------------
     def list_jobs(self, limit: int = 50) -> list[SyncJob]:
-        stmt = select(SyncJob).order_by(desc(SyncJob.created_at)).limit(limit)
-        return list(self.db.scalars(stmt).all())
+        return self.uow.sync_jobs.recent(limit=limit)
 
     def get_job(self, job_id: int) -> SyncJob | None:
-        return self.db.get(SyncJob, job_id)
+        return self.uow.sync_jobs.get(job_id)
 
-    def list_quality_issues(self, limit: int = 100) -> list[DataQualityIssue]:
-        stmt = select(DataQualityIssue).order_by(desc(DataQualityIssue.created_at)).limit(limit)
-        return list(self.db.scalars(stmt).all())
+    def list_quality_issues(self, limit: int = 100) -> list[Any]:
+        return self.uow.data_quality_issues.recent(limit=limit)
 
     def retry_job(self, job_id: int) -> SyncJob | None:
         old_job = self.get_job(job_id)
         if old_job is None:
             return None
         params = json.loads(old_job.params_json or "{}")
-        if old_job.job_type == "master":
+        job_type = old_job.job_type
+        if job_type == "master":
             return self.sync_master(force_full=bool(params.get("force_full", False)))
-        if old_job.job_type == "daily":
-            start_date = date.fromisoformat(params["start_date"]) if params.get("start_date") else None
-            end_date = date.fromisoformat(params["end_date"]) if params.get("end_date") else None
-            return self.sync_daily(symbols=params.get("symbols"), start_date=start_date, end_date=end_date)
-        if old_job.job_type == "minute":
-            start_time = datetime.fromisoformat(params["start_time"]) if params.get("start_time") else None
-            end_time = datetime.fromisoformat(params["end_time"]) if params.get("end_time") else None
-            return self.sync_minute(symbols=params.get("symbols"), start_time=start_time, end_time=end_time)
-        if old_job.job_type == "realtime":
+        if job_type == "calendar":
+            return self.sync_calendar(
+                start_date=date.fromisoformat(params["start_date"]) if params.get("start_date") else None,
+                end_date=date.fromisoformat(params["end_date"]) if params.get("end_date") else None,
+            )
+        if job_type == "daily":
+            return self.sync_daily(
+                symbols=params.get("symbols"),
+                start_date=date.fromisoformat(params["start_date"]) if params.get("start_date") else None,
+                end_date=date.fromisoformat(params["end_date"]) if params.get("end_date") else None,
+            )
+        if job_type == "minute":
+            return self.sync_minute(
+                symbols=params.get("symbols"),
+                start_time=datetime.fromisoformat(params["start_time"]) if params.get("start_time") else None,
+                end_time=datetime.fromisoformat(params["end_time"]) if params.get("end_time") else None,
+            )
+        if job_type == "realtime":
             return self.sync_realtime(symbols=params.get("symbols"))
-        raise ValueError(f"Unsupported job_type: {old_job.job_type}")
+        raise ValueError(f"Unsupported job_type: {job_type}")

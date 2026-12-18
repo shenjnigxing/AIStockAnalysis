@@ -1,198 +1,203 @@
-# Stock Assistant (Phase 0)
+# Stock Assistant
 
-This repository contains a runnable scaffold for a personal stock analysis and trading assistant, covering Phase 0 baseline and a full mockable pipeline through data, strategy, recommendation, backtest, paper/live trading, risk, notification, settings, init, replay and admin endpoints.
+A local-first platform for personal stock research, screening, recommendation,
+backtesting, simulation and live-trade assistance on the Chinese A-share
+market.
 
-## What is included
+> **Risk first, simulation first, rules first, explainability first.**
+> This project does not promise profit. It is an engineering tool that makes
+> every step of a trading decision reproducible and auditable.
 
-- Monorepo-style directory structure aligned with the requirement spec
-- FastAPI backend skeleton (`apps/api`)
-- Next.js frontend skeleton (`apps/web`)
-- Docker Compose stack (`api`, `web`, `postgres`, `redis`)
-- Environment variable template (`.env.example`)
-- Smoke tests with `pytest` and Playwright placeholders
-- Frontend page-state banner (`ready/empty/error/partial_error`) + auto refresh
-- Frontend interactive action panels for run/backtest/paper/live operations (field-based forms)
-- Basic PWA manifest + service worker registration + app icons
-- Data center: AKShare adapter + fallback mock, incremental sync, checkpoint, idempotent upsert
-- Scanner + strategy registry + recommendation pipeline
-- Backtest engine baseline
-- Paper trading matching and risk preview
-- Live trading via broker abstraction (`BrokerBase`, `MockBroker`, `EastMoneyAdapter` placeholder)
-- Notification, settings, init wizard, replay and admin basics
+## What it does
 
-## Project structure
+- **One-click research pipeline** — a single run syncs the market data, picks
+  the research universe, screens it, evaluates the whole strategy catalogue
+  and produces the ranked recommendation list, with a per-step report. This
+  is the intended entry point of the product.
 
-```text
-stock-assistant/
-├─ apps/
-│  ├─ web/
-│  └─ api/
-├─ services/
-├─ packages/
-├─ data/
-├─ infra/
-└─ tests/
-```
+- **Data centre** — AkShare-backed incremental synchronisation of the
+  security master, trading calendar, daily bars, minute bars and realtime
+  quotes, with idempotent upserts, resumable checkpoints and recorded data
+  quality issues.
+- **Market scanner** — a condition engine that turns the latest provider
+  snapshot into a ranked candidate pool and a Top100.
+- **Strategy centre** — 20 pluggable, parameterised rules across emotion,
+  trend, volume-price, fund and event categories, with enable/disable state
+  and versioned parameters.
+- **Recommendation engine** — fuses the candidate pool with strategy hits,
+  the market state and a risk penalty into an explainable A/B/C/D ranking,
+  with an optional LLM explanation and counter arguments.
+- **Backtest centre** — reproducible single-symbol backtests over persisted
+  daily bars, with 20 performance and risk metrics, an equity curve, trade
+  detail and job comparison.
+- **Simulation trading** — a limit-price matching engine, positions, cash and
+  asset accounting, and a daily P&L marked against the market.
+- **Risk centre** — one pre-trade policy for both channels, with a kill
+  switch, grey-trading controls and an explainable rejection.
+- **Live trading** — a broker abstraction with a mock adapter, manual
+  confirmation by default and full audit trail.
+- **Notification, settings, initialisation and replay centres**.
 
-Detailed blueprint is available at `docs/architecture/phase0_blueprint.md`.
+## Architecture
 
-## Quick start (local)
+The dependency rule is strictly downward, and it is enforced by tests.
+
+`text
+apps/web          presentation
+apps/api/app      transport: routers, pydantic schemas, DI, error envelope
+services/*        domain logic
+packages/db       persistence: models, migrations, repositories
+packages/common   shared kernel: clock, errors, enums
+packages/config   the only reader of the environment
+packages/logger   logging and the audit trail
+`
+
+Services never import the HTTP application, packages never import services,
+and route handlers never contain SQL. See
+[docs/architecture/system_design.md](docs/architecture/system_design.md)
+for the full design.
+
+## Quick start
 
 ### Prerequisites
 
-- **Python 3.11.x, 64-bit** for the backend. This matches `apps/api/Dockerfile` (`python:3.11-slim`).
-- Node.js and npm for the frontend.
-- Run the backend commands from `apps/api`; run the frontend commands from `apps/web` in a **separate terminal**.
+- Python 3.11 (64-bit)
+- Node.js 20 and npm
+- Optional: Docker with Compose for the full stack
 
-> Use Python 3.11 (64-bit) for this branch. Create the virtual environment explicitly with the 3.11 interpreter. Do not reuse a virtual environment created with another Python version or architecture.
+### 1. Install
 
-### 1. Create the environment file
+`bash
+git clone <your-repo-url>
+cd AIStockAnalysis
 
-Run this once from the repository root.
+python -m pip install -e ".[dev]"
+cd apps/web && npm install && cd ../..
+`
 
-**Windows PowerShell**
+The editable install maps every package directory in the monorepo onto the
+import path, so `stock_db`, `screener_core`, `risk_core` and `app`
+are all importable.
 
-```powershell
-Copy-Item .env.example .env
-```
+### 2. Configure
 
-**macOS / Linux**
-
-```bash
+`bash
 cp .env.example .env
-```
+`
 
-### 2. Run the backend
+`.env` is loaded automatically at start-up. Every value has a working
+default, so the system runs without editing anything:
 
-**Windows PowerShell**
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `DATABASE_URL` | `data/stock_assistant.db` | SQLite or PostgreSQL |
+| `MARKET_DATA_PROVIDER` | `akshare` | `akshare` for real data, `mock` for fixtures |
+| `BROKER_PROVIDER` | `mock` | `mock` never sends a real order |
+| `LLM_PROVIDER` | `mock` | `openai_compat` for a real endpoint |
+| `API_TOKEN` | *(empty)* | when set, every `/api` call needs the token |
+| `REQUIRE_MANUAL_ACK` | `true` | live orders need an explicit confirmation |
+| `TRADING_SESSION_ENABLED` | `false` | reject orders outside the auction sessions |
+| `MARKET_DATA_UNIVERSE_LIMIT` | `50` | securities analysed by the research pipeline |
+| `MARKET_DATA_REALTIME_LIMIT` | `500` | rows kept from one realtime snapshot |
+| `MARKET_DATA_REQUEST_INTERVAL` | `0.35` | seconds between upstream requests |
+| `MARKET_DATA_HISTORY_DAYS` | `120` | days of daily history per symbol |
+| `MARKET_DATA_WATCHLIST` | *(empty)* | explicit research universe, comma separated |
 
-Check that the Python 3.11 launcher is available:
+### 3. Run
 
-```powershell
-py -3.11 --version
-py -0p
-```
+Two terminals:
 
-If Python 3.11 is not installed, install Python 3.11 (64-bit) and open a new terminal. Then, from the repository root:
+`bash
+# terminal 1
+cd apps/api && python -m uvicorn app.main:app --reload --port 8000
 
-```powershell
-Set-Location apps/api
-py -3.11 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python --version
-python -c "import sys, platform; print(sys.executable); print(platform.architecture()); print(platform.machine())"
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-python -c "import fastapi, pydantic, pydantic_core; print('fastapi', fastapi.__version__, '| pydantic', pydantic.__version__, '| pydantic-core', pydantic_core.__version__)"
-python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-```
+# terminal 2
+cd apps/web && npm run dev
+`
 
-Before installing dependencies, confirm that `python --version` reports Python 3.11.x and the architecture reports 64bit. If PowerShell blocks activation scripts, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` in that terminal, then activate the environment again.
+- Web: http://localhost:3000
+- API: http://localhost:8000/health
 
-**macOS / Linux**
+### 4. First run
 
-Run from the repository root:
-
-```bash
+`bash
 cd apps/api
-python3.11 -m venv .venv
-source .venv/bin/activate
-python --version
-python -c "import sys, platform; print(sys.executable); print(platform.architecture()); print(platform.machine())"
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-python -c "import fastapi, pydantic, pydantic_core; print('fastapi', fastapi.__version__, '| pydantic', pydantic.__version__, '| pydantic-core', pydantic_core.__version__)"
-python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-```
+python -m uvicorn app.main:app --port 8000
+`
 
-Confirm that the interpreter is Python 3.11.x and 64-bit before installing dependencies.
+Open the dashboard and press **运行研究流水线** (also on the data centre
+page). One click runs: securities master → trading calendar → realtime
+snapshot → research universe → daily history → candidate pool → strategy
+evaluation → recommendation. Each step reports its own status and duration,
+so a degraded upstream is visible instead of silent.
 
-### 3. Repair a broken Pydantic Core installation (Windows PowerShell)
+To do it by hand instead: **数据中心 → 同步证券主数据 → 同步日线历史 → 同步实时行情 →
+市场扫描器 → 推荐榜单**. The daily history matters: without it the strategies
+have no features to evaluate and every candidate is graded D.
 
-If importing `pydantic_core` fails with `No module named 'pydantic_core._pydantic_core'`, run these commands from `apps/api` with the project virtual environment activated:
+Or drive the API directly:
 
-```powershell
-python --version
-python -c "import sys, platform; print(sys.executable); print(platform.architecture()); print(platform.machine())"
-python -m pip show pydantic pydantic-core
-python -m pip install --force-reinstall --no-cache-dir --only-binary=:all: pydantic-core==2.23.4
-python -c "import pydantic_core; print(pydantic_core.__version__); print(pydantic_core.__file__)"
-python -c "import fastapi, pydantic; print(fastapi.__version__, pydantic.__version__)"
-```
+`bash
+curl -X POST localhost:8000/api/data/sync/master   -H 'Content-Type: application/json' -d '{}'
+curl -X POST localhost:8000/api/data/sync/daily    -H 'Content-Type: application/json' \
+     -d '{"symbols":["000001","600000"],"start_date":"2026-01-01","end_date":"2026-12-17"}'
+curl -X POST localhost:8000/api/data/sync/realtime -H 'Content-Type: application/json' -d '{"symbols":["000001","600000"]}'
+curl -X POST localhost:8000/api/screener/run        -H 'Content-Type: application/json' -d '{"mode":"intraday","filters":{"top_n":20}}'
+curl -X POST localhost:8000/api/recommendation/run  -H 'Content-Type: application/json' -d '{"market_state":"neutral"}'
+curl -X POST localhost:8000/api/pipeline/run        -H 'Content-Type: application/json' -d '{"market_state":"neutral","top_n":20}'
+`
 
-The pinned `pydantic-core==2.23.4` is the native-core version required by `pydantic==2.9.2`. The `--only-binary=:all:` option requires pip to install a compatible prebuilt wheel instead of attempting a source build.
+## Docker
 
-If the import still fails, collect diagnostics before changing code:
-
-```powershell
-python -m pip debug --verbose
-python -m pip check
-Get-ChildItem .venv\Lib\site-packages\pydantic_core\
-```
-
-Check that the package directory contains a Windows extension file named similar to `_pydantic_core*.pyd`. Also verify that the active interpreter is the expected 64-bit Python 3.11 executable under `apps/api/.venv`. If it is not, remove and recreate the virtual environment with `py -3.11 -m venv .venv`, then reinstall `requirements.txt`.
-
-### 4. Run the frontend
-
-Keep the backend terminal running. Open a **new terminal**, change to the repository root, and run:
-
-```bash
-cd apps/web
-npm install
-npm run dev
-```
-
-### 5. Open
-
-- API: `http://localhost:8000/health`
-- Web: `http://localhost:3000`
-
-## Quick start (docker)
-
-```bash
+`bash
 cp .env.example .env
 docker compose up --build
-```
+`
+
+The stack runs the API on PostgreSQL, the web app, PostgreSQL and Redis.
 
 ## Tests
 
-Backend smoke tests:
+`bash
+make test          # unit tests, API tests and the web production build
+make test-unit     # architecture invariants and pure logic
+make test-api      # API, domain and acceptance suites
+cd apps/web && npm run build
+npx playwright test # browser end-to-end tests
+`
 
-```bash
-cd apps/api
-pytest
-```
+The API suite covers one acceptance file per product module plus a full
+pipeline test that runs data → screen → recommend → backtest → trade →
+replay in one go. The architecture suite fails the build if the layering
+rules are broken.
 
-Root smoke checks:
+## Project layout
 
-```bash
-pytest tests/unit
-```
+`text
+apps/api/       FastAPI application
+apps/web/       Next.js application
+packages/       shared kernel: common, config, contracts, logger, db
+services/       ten domain service packages
+tests/          unit and end-to-end suites
+docs/           architecture, API, schema and runbook documentation
+infra/          docker, nginx and bootstrap scripts
+data/           runtime state: database and backups
+`
 
-Playwright skeleton test:
+## Safety notes
 
-```bash
-npx playwright test tests/e2e/smoke.spec.ts
-```
+- The system never fabricates market data. If AkShare fails, the job fails
+  and records why.
+- A backtest refuses to run with fewer than 21 persisted daily bars for the
+  symbol and the active provider.
+- The LLM explains and arbitrates. It never produces the recommendation
+  score and it never places an order.
+- The mock broker never contacts a real account. The East Money adapter is a
+  placeholder that reports itself as not ready.
+- Kill switch, grey-trading limits and a mandatory manual acknowledgement
+  guard the live channel.
+- Set `API_TOKEN` if the service is reachable beyond your own machine.
 
-## Implemented API groups
+## Licence
 
-- System: `/health`, `/version`, `/api/system/*`
-- Init: `/api/init/*`
-- Data center: `/api/data/*`
-- Screener/Candidates: `/api/screener/*`, `/api/candidates/*`
-- Strategy: `/api/strategy/*`
-- Recommendation: `/api/recommendation/*`
-- Backtest: `/api/backtest/*`
-- Paper trading: `/api/paper/*`
-- Risk: `/api/risk/*`
-- Live trading: `/api/live/*`
-- Notifications: `/api/notifications/*`
-- Settings: `/api/settings/*`
-- Replay: `/api/replay/*`
-- Admin: `/api/admin/*`
-
-## Phase status
-
-- Completed: End-to-end runnable skeleton for all required modules with mock-friendly implementations
-- Not yet completed: production-grade adapters, advanced strategy logic, real broker integration, robust migration framework
+MIT

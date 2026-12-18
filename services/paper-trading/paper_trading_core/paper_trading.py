@@ -1,132 +1,110 @@
-from datetime import datetime
+"""Simulation trading.
 
-from sqlalchemy import desc, select
-from sqlalchemy.orm import Session
+Matching follows the product spec: a limit order only fills when the market
+price satisfies it (buy fills at market <= limit, sell fills at market >=
+limit). Cash, positions and assets stay in lockstep, and the daily P&L is
+marked against the latest known price.
+"""
 
-from app.db.models import PaperAccount, PaperAsset, PaperOrder, PaperPosition, PaperTrade
-from app.services.audit import write_audit
-from app.services.replay_link import append_replay_record
-from app.services.risk import RiskService
+from __future__ import annotations
+
+from datetime import datetime, time, timezone
+
+from stock_common.clock import MARKET_TIMEZONE, trading_day, utcnow
+from stock_config.settings import settings
+from stock_db.models import PaperAccount, PaperAsset, PaperOrder, PaperPosition, PaperTrade
+from stock_db.repositories.unit_of_work import UnitOfWork
+from stock_logger.audit import write_audit
+from risk_core.risk import RiskService
+
+#: A-share board lot for buying.
+LOT_SIZE = 100
 
 
 class PaperTradingService:
-    def __init__(self, db: Session) -> None:
-        self.db = db
-        self.risk = RiskService(db)
+    """Simulation account, order book, matching engine and asset ledger."""
+
+    def __init__(self, uow: UnitOfWork) -> None:
+        self.uow = uow
+        self.risk = RiskService(uow)
         self.commission_rate = 0.0003
         self.stamp_tax_rate = 0.001
         self.slippage_rate = 0.0008
 
+    # ------------------------------------------------------------------
+    # account
+    # ------------------------------------------------------------------
     def ensure_account(self) -> PaperAccount:
-        account = self.db.scalar(select(PaperAccount).order_by(PaperAccount.id))
-        if account is None:
-            account = PaperAccount(account_name="default")
-            self.db.add(account)
-            self.db.commit()
-            self.db.refresh(account)
-        return account
+        return self.uow.paper_accounts.get_or_create_default()
 
-    def preview_order(self, symbol: str, side: str, price: float, quantity: int, recommendation_level: str = "C") -> dict:
+    def _audit(self, action: str, detail: str) -> None:
+        write_audit(self.uow.audit_logs, action=action, detail=detail)
+
+    # ------------------------------------------------------------------
+    # preview
+    # ------------------------------------------------------------------
+    def preview_order(
+        self,
+        symbol: str,
+        side: str,
+        price: float,
+        quantity: int,
+        recommendation_level: str = "C",
+    ) -> dict:
         result = self.risk.evaluate_order(
-            symbol=symbol, side=side, price=price, quantity=quantity, recommendation_level=recommendation_level
+            symbol=symbol,
+            side=side,
+            price=price,
+            quantity=quantity,
+            recommendation_level=recommendation_level,
+            channel="paper",
         )
-        write_audit(
-            self.db,
-            action="paper.preview",
-            detail=f"symbol={symbol}; side={side}; price={price}; quantity={quantity}; decision={result['decision']}",
+        self._audit(
+            "paper.preview",
+            f"symbol={symbol}; side={side}; price={price}; quantity={quantity}; decision={result['decision']}",
         )
-        self.db.commit()
+        self.uow.commit()
         return result
 
-    def place_order(self, symbol: str, side: str, price: float, quantity: int, recommendation_level: str = "C") -> PaperOrder:
+    # ------------------------------------------------------------------
+    # orders
+    # ------------------------------------------------------------------
+    def place_order(
+        self,
+        symbol: str,
+        side: str,
+        price: float,
+        quantity: int,
+        recommendation_level: str = "C",
+    ) -> PaperOrder:
         account = self.ensure_account()
-        preview = self.preview_order(symbol, side, price, quantity, recommendation_level=recommendation_level)
+        preview = self.preview_order(
+            symbol, side, price, quantity, recommendation_level=recommendation_level
+        )
+        decision = preview["decision"]
+
         order = PaperOrder(
             account_id=account.id,
             symbol=symbol,
             side=side.lower(),
             price=price,
             quantity=quantity,
-            status="submitted",
+            status="created",
         )
-        self.db.add(order)
-        self.db.flush()
+        self.uow.session.add(order)
+        self.uow.flush()
 
-        if preview["decision"] == "reject":
+        if decision == "reject":
             order.status = "rejected"
-            append_replay_record(
-                self.db,
-                symbol=symbol,
-                strategy_key="",
-                recommendation_level=recommendation_level,
-                source_type="paper_order",
-                payload={
-                    "order_id": order.id,
-                    "status": order.status,
-                    "side": side.lower(),
-                    "price": price,
-                    "quantity": quantity,
-                    "decision": preview["decision"],
-                    "is_paper": True,
-                    "is_live": False,
-                },
-            )
-            write_audit(self.db, action="paper.place", detail=f"order_id={order.id}; final_status=rejected")
-            self.db.commit()
-            self.db.refresh(order)
-            return order
-        if preview["decision"] == "manual_review_required":
+        elif decision == "manual_review_required":
             order.status = "created"
-            append_replay_record(
-                self.db,
-                symbol=symbol,
-                strategy_key="",
-                recommendation_level=recommendation_level,
-                source_type="paper_order",
-                payload={
-                    "order_id": order.id,
-                    "status": order.status,
-                    "side": side.lower(),
-                    "price": price,
-                    "quantity": quantity,
-                    "decision": preview["decision"],
-                    "is_paper": True,
-                    "is_live": False,
-                },
-            )
-            write_audit(self.db, action="paper.place", detail=f"order_id={order.id}; final_status=manual_review_required")
-            self.db.commit()
-            self.db.refresh(order)
-            return order
-
-        filled = self._match(order)
-        if not filled:
+        else:
             order.status = "submitted"
-            append_replay_record(
-                self.db,
-                symbol=symbol,
-                strategy_key="",
-                recommendation_level=recommendation_level,
-                source_type="paper_order",
-                payload={
-                    "order_id": order.id,
-                    "status": order.status,
-                    "side": side.lower(),
-                    "price": price,
-                    "quantity": quantity,
-                    "decision": preview["decision"],
-                    "is_paper": True,
-                    "is_live": False,
-                },
-            )
-            write_audit(self.db, action="paper.place", detail=f"order_id={order.id}; final_status=submitted")
-            self.db.commit()
-            self.db.refresh(order)
-            return order
+            filled = self._match(order)
+            if filled:
+                order.status = "filled"
 
-        order.status = "filled"
-        append_replay_record(
-            self.db,
+        self.uow.replay_records.append(
             symbol=symbol,
             strategy_key="",
             recommendation_level=recommendation_level,
@@ -137,31 +115,55 @@ class PaperTradingService:
                 "side": side.lower(),
                 "price": price,
                 "quantity": quantity,
-                "decision": preview["decision"],
+                "decision": decision,
                 "is_paper": True,
                 "is_live": False,
             },
         )
-        write_audit(self.db, action="paper.place", detail=f"order_id={order.id}; final_status=filled")
-        self.db.commit()
-        self.db.refresh(order)
+        self._audit("paper.place", f"order_id={order.id}; final_status={order.status}")
+        self.uow.commit()
+        self.uow.refresh(order)
         return order
 
+    # ------------------------------------------------------------------
+    # matching engine
+    # ------------------------------------------------------------------
+    def _market_price(self, symbol: str) -> float | None:
+        provider = settings.effective_market_data_provider
+        quotes = self.uow.realtime_quotes.latest_by_symbol([symbol], provider)
+        quote = quotes.get(symbol)
+        if quote is None or quote.price <= 0:
+            return None
+        return float(quote.price)
+
+    @staticmethod
+    def _limit_satisfied(side: str, limit_price: float, market_price: float) -> bool:
+        if side == "buy":
+            return market_price <= limit_price
+        return market_price >= limit_price
+
     def _match(self, order: PaperOrder) -> bool:
+        """Try to fill an order against the latest market price."""
         account = self.ensure_account()
-        if order.quantity < 100 and order.side == "buy":
+        if order.side == "buy" and order.quantity < LOT_SIZE:
             return False
 
-        position = self.db.scalar(
-            select(PaperPosition).where(PaperPosition.account_id == account.id, PaperPosition.symbol == order.symbol)
-        )
+        market_price = self._market_price(order.symbol)
+        if market_price is None:
+            # No market price available: the order stays pending. The system
+            # never fabricates a fill price.
+            return False
+        if not self._limit_satisfied(order.side, float(order.price), market_price):
+            return False
+
+        position = self.uow.paper_positions.get(account.id, order.symbol)
         if position is None:
             position = PaperPosition(account_id=account.id, symbol=order.symbol, quantity=0, avg_price=0)
-            self.db.add(position)
-            self.db.flush()
+            self.uow.session.add(position)
+            self.uow.flush()
 
         if order.side == "buy":
-            execution_price = order.price * (1 + self.slippage_rate)
+            execution_price = market_price * (1 + self.slippage_rate)
             gross = execution_price * order.quantity
             commission = max(5.0, gross * self.commission_rate)
             total_cost = gross + commission
@@ -172,17 +174,10 @@ class PaperTradingService:
             position.quantity = new_qty
             position.avg_price = round(new_avg, 4)
             account.cash -= total_cost
-            trade = PaperTrade(
-                order_id=order.id,
-                symbol=order.symbol,
-                side=order.side,
-                price=round(execution_price, 4),
-                quantity=order.quantity,
-            )
         else:
             if position.quantity < order.quantity:
                 return False
-            execution_price = order.price * (1 - self.slippage_rate)
+            execution_price = market_price * (1 - self.slippage_rate)
             gross = execution_price * order.quantity
             commission = max(5.0, gross * self.commission_rate)
             stamp_tax = gross * self.stamp_tax_rate
@@ -191,66 +186,94 @@ class PaperTradingService:
             account.cash += net
             if position.quantity == 0:
                 position.avg_price = 0
-            trade = PaperTrade(
+
+        self.uow.session.add(
+            PaperTrade(
                 order_id=order.id,
                 symbol=order.symbol,
                 side=order.side,
                 price=round(execution_price, 4),
                 quantity=order.quantity,
+                trade_time=utcnow(),
             )
-
-        self.db.add(trade)
+        )
         self._recalc_account(account.id)
         return True
 
+    # ------------------------------------------------------------------
+    # assets
+    # ------------------------------------------------------------------
+    def _day_baseline_assets(self, account: PaperAccount) -> float:
+        """Total assets at the previous market-day boundary."""
+        local_start = datetime.combine(trading_day(), time(0, 0), tzinfo=MARKET_TIMEZONE)
+        day_start_utc = local_start.astimezone(timezone.utc).replace(tzinfo=None)
+        for asset in self.uow.paper_assets.recent(limit=200):
+            if asset.snapshot_time < day_start_utc:
+                return float(asset.total_assets)
+        return float(account.initial_cash)
+
     def _recalc_account(self, account_id: int) -> None:
-        account = self.db.get(PaperAccount, account_id)
-        assert account is not None
-        positions = list(self.db.scalars(select(PaperPosition).where(PaperPosition.account_id == account_id)).all())
-        market_value = sum(p.quantity * p.avg_price for p in positions)
+        account = self.uow.paper_accounts.get(account_id)
+        if account is None:
+            return
+        positions = self.uow.paper_positions.for_account(account_id)
+        market_value = 0.0
+        for position in positions:
+            price = self._market_price(position.symbol)
+            mark = price if price is not None else float(position.avg_price)
+            market_value += position.quantity * mark
         account.market_value = round(market_value, 2)
         account.total_assets = round(account.cash + market_value, 2)
         account.total_pnl = round(account.total_assets - account.initial_cash, 2)
-        asset = PaperAsset(
-            account_id=account_id,
-            snapshot_time=datetime.utcnow(),
-            total_assets=account.total_assets,
-            cash=account.cash,
-            market_value=account.market_value,
+        baseline = self._day_baseline_assets(account)
+        account.daily_pnl = round(account.total_assets - baseline, 2)
+        account.last_valuation_date = trading_day()
+        self.uow.session.add(
+            PaperAsset(
+                account_id=account_id,
+                snapshot_time=utcnow(),
+                total_assets=account.total_assets,
+                cash=account.cash,
+                market_value=account.market_value,
+            )
         )
-        self.db.add(asset)
 
     def cancel_order(self, order_id: int) -> PaperOrder | None:
-        order = self.db.get(PaperOrder, order_id)
+        order = self.uow.paper_orders.get(order_id)
         if order is None:
             return None
-        if order.status in {"filled", "cancelled", "rejected"}:
+        if order.status in {"filled", "cancelled", "rejected", "expired"}:
             return order
         order.status = "cancelled"
-        order.updated_at = datetime.utcnow()
-        write_audit(self.db, action="paper.cancel", detail=f"order_id={order.id}; status=cancelled")
-        self.db.commit()
-        self.db.refresh(order)
+        order.updated_at = utcnow()
+        self._audit("paper.cancel", f"order_id={order_id}; status=cancelled")
+        self.uow.commit()
+        self.uow.refresh(order)
         return order
 
-    def list_orders(self) -> list[PaperOrder]:
-        return list(self.db.scalars(select(PaperOrder).order_by(desc(PaperOrder.created_at))).all())
+    # ------------------------------------------------------------------
+    # queries
+    # ------------------------------------------------------------------
+    def list_orders(self, limit: int = 100) -> list[PaperOrder]:
+        return self.uow.paper_orders.recent(limit=limit)
 
-    def list_trades(self) -> list[PaperTrade]:
-        return list(self.db.scalars(select(PaperTrade).order_by(desc(PaperTrade.trade_time))).all())
+    def list_trades(self, limit: int = 100) -> list[PaperTrade]:
+        return self.uow.paper_trades.recent(limit=limit)
 
     def list_positions(self) -> list[PaperPosition]:
         account = self.ensure_account()
-        return list(self.db.scalars(select(PaperPosition).where(PaperPosition.account_id == account.id)).all())
+        return self.uow.paper_positions.for_account(account.id)
 
     def latest_asset(self) -> dict:
         account = self.ensure_account()
+        self._recalc_account(account.id)
+        self.uow.commit()
         return {
             "account_id": account.id,
-            "cash": account.cash,
-            "frozen_cash": account.frozen_cash,
-            "market_value": account.market_value,
-            "total_assets": account.total_assets,
-            "daily_pnl": account.daily_pnl,
-            "total_pnl": account.total_pnl,
+            "cash": round(account.cash, 2),
+            "frozen_cash": round(account.frozen_cash, 2),
+            "market_value": round(account.market_value, 2),
+            "total_assets": round(account.total_assets, 2),
+            "daily_pnl": round(account.daily_pnl, 2),
+            "total_pnl": round(account.total_pnl, 2),
         }

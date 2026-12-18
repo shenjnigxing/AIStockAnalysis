@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from app.db.models import ReplayRecord
 from app.db.session import SessionLocal
 from app.main import app
+from stock_common.clock import trading_day
 
 
 client = TestClient(app)
@@ -59,6 +60,16 @@ def test_module5_init_replay_and_admin_endpoints() -> None:
     finish = client.post("/api/init/finish")
     assert finish.status_code == 200
     assert finish.json()["status"] == "completed"
+
+    # The replay centre mirrors real pipeline activity, so produce some first.
+    assert client.post("/api/data/sync/master", json={"force_full": False}).status_code == 200
+    assert client.post("/api/data/sync/realtime", json={"symbols": ["000001", "600000"]}).status_code == 200
+    assert client.post(
+        "/api/screener/run", json={"mode": "intraday", "filters": {"top_n": 20, "min_change_pct": -10}}
+    ).status_code == 200
+    assert client.post(
+        "/api/recommendation/run", json={"market_state": "neutral", "llm_enabled": False}
+    ).status_code == 200
 
     replay_days = client.get("/api/replay/days")
     assert replay_days.status_code == 200
@@ -115,7 +126,7 @@ def test_module5_replay_center_links_recommendation_paper_live_risk() -> None:
     with SessionLocal() as db:
         db.add(
             ReplayRecord(
-                trade_date=date.today(),
+                trade_date=trading_day(),
                 symbol="000001",
                 strategy_key="platform_breakout",
                 recommendation_level="B",
@@ -124,7 +135,7 @@ def test_module5_replay_center_links_recommendation_paper_live_risk() -> None:
         )
         db.commit()
 
-    today = date.today().isoformat()
+    today = trading_day().isoformat()
     replay_day = client.get(f"/api/replay/day/{today}")
     assert replay_day.status_code == 200
     rows = replay_day.json()["items"]

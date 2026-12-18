@@ -1,99 +1,119 @@
+"""Notification, settings, initialisation wizard, replay and admin services."""
+
 from __future__ import annotations
 
-import json
 import shutil
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import unquote
-from datetime import date, datetime
 
-from sqlalchemy import desc, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.core.config import settings
-from app.db.models import AuditLog, KillSwitchStatus, Notification, ReplayRecord, RiskEvent, SyncJob, SystemConfig
-from app.services.audit import write_audit
+from stock_common.clock import utcnow
+from stock_common.json_utils import dumps_json, loads_json
+from stock_config.settings import settings
+from stock_db.models import AuditLog, Notification, ReplayRecord, SystemConfig
+from stock_db.repositories.unit_of_work import UnitOfWork
+from stock_logger.audit import write_audit
+
+DEFAULT_SETTINGS: dict = {
+    "notification": {"email": False, "in_app": True},
+    "recommendation": {"llm_enabled": False, "market_state": "neutral"},
+    "risk": {"max_single_order_amount": 100000},
+}
 
 
 class NotificationService:
-    def __init__(self, db: Session) -> None:
-        self.db = db
+    """Creates, lists and de-duplicates notifications."""
 
-    def list(self, unread_only: bool = False) -> list[Notification]:
-        stmt = select(Notification).order_by(desc(Notification.created_at))
-        if unread_only:
-            stmt = stmt.where(Notification.status == "unread")
-        return list(self.db.scalars(stmt).all())
+    def __init__(self, uow: UnitOfWork) -> None:
+        self.uow = uow
 
-    def create(self, source_type: str, level: str, title: str, body: str, dedupe_key: str = "") -> Notification:
+    def list(self, unread_only: bool = False, limit: int = 100) -> list[Notification]:
+        return self.uow.notifications.recent(unread_only=unread_only, limit=limit)
+
+    def create(
+        self,
+        source_type: str,
+        level: str,
+        title: str,
+        body: str,
+        dedupe_key: str = "",
+    ) -> Notification:
         if dedupe_key:
-            existing = self.db.scalar(select(Notification).where(Notification.dedupe_key == dedupe_key))
+            existing = self.uow.notifications.by_dedupe_key(dedupe_key)
             if existing is not None:
                 write_audit(
-                    self.db,
+                    self.uow.audit_logs,
                     action="notification.dedupe_hit",
                     detail=f"dedupe_key={dedupe_key}; notification_id={existing.id}",
                 )
-                self.db.commit()
+                self.uow.commit()
                 return existing
-        n = Notification(source_type=source_type, level=level, title=title, body=body, dedupe_key=dedupe_key)
-        self.db.add(n)
+        notification = Notification(
+            source_type=source_type,
+            level=level,
+            title=title,
+            body=body,
+            dedupe_key=dedupe_key,
+        )
+        self.uow.session.add(notification)
         write_audit(
-            self.db,
+            self.uow.audit_logs,
             action="notification.create",
             detail=f"source_type={source_type}; level={level}; title={title}; dedupe_key={dedupe_key}",
         )
-        self.db.commit()
-        self.db.refresh(n)
-        return n
+        self.uow.commit()
+        self.uow.refresh(notification)
+        return notification
 
     def mark_read(self, ids: list[int]) -> int:
         count = 0
-        for nid in ids:
-            n = self.db.get(Notification, nid)
-            if n is None:
+        for notification_id in ids:
+            notification = self.uow.notifications.get(notification_id)
+            if notification is None:
                 continue
-            n.status = "read"
+            notification.status = "read"
             count += 1
-        write_audit(self.db, action="notification.mark_read", detail=f"ids={ids}; marked={count}")
-        self.db.commit()
+        write_audit(self.uow.audit_logs, action="notification.mark_read", detail=f"ids={ids}; marked={count}")
+        self.uow.commit()
         return count
 
 
 class SettingsService:
-    def __init__(self, db: Session) -> None:
-        self.db = db
+    """Stores the user-visible system settings."""
+
+    def __init__(self, uow: UnitOfWork) -> None:
+        self.uow = uow
 
     def get_all(self) -> list[SystemConfig]:
-        return list(self.db.scalars(select(SystemConfig).order_by(SystemConfig.config_key)).all())
+        return self.uow.system_configs.all_ordered()
 
     def update(self, config_key: str, config_value: dict) -> SystemConfig:
-        row = self.db.scalar(select(SystemConfig).where(SystemConfig.config_key == config_key))
+        row = self.uow.system_configs.by_key(config_key)
         if row is None:
-            row = SystemConfig(config_key=config_key, config_value=json.dumps(config_value, ensure_ascii=True))
-            self.db.add(row)
+            row = SystemConfig(config_key=config_key, config_value=dumps_json(config_value))
+            self.uow.session.add(row)
         else:
-            row.config_value = json.dumps(config_value, ensure_ascii=True)
-            row.updated_at = datetime.utcnow()
-        write_audit(self.db, action="settings.update", detail=f"key={config_key}")
-        self.db.commit()
-        self.db.refresh(row)
+            row.config_value = dumps_json(config_value)
+            row.updated_at = utcnow()
+        write_audit(self.uow.audit_logs, action="settings.update", detail=f"key={config_key}")
+        self.uow.commit()
+        self.uow.refresh(row)
         return row
 
     def reset_default(self) -> dict:
-        defaults = {
-            "notification": {"email": False, "in_app": True},
-            "recommendation": {"llm_enabled": False, "market_state": "neutral"},
-            "risk": {"max_single_order_amount": 100000},
-        }
-        for key, value in defaults.items():
+        for key, value in DEFAULT_SETTINGS.items():
             self.update(key, value)
-        write_audit(self.db, action="settings.reset_default", detail="applied")
-        self.db.commit()
-        return defaults
+        write_audit(self.uow.audit_logs, action="settings.reset_default", detail="applied")
+        self.uow.commit()
+        return DEFAULT_SETTINGS
 
 
 class InitWizardService:
+    """Resumable initialisation wizard."""
+
     STEPS = [
         "env_check",
         "data_source",
@@ -104,85 +124,80 @@ class InitWizardService:
         "broker_check",
     ]
 
-    def __init__(self, db: Session) -> None:
-        self.db = db
+    def __init__(self, uow: UnitOfWork) -> None:
+        self.uow = uow
+        self.settings_service = SettingsService(uow)
 
     def status(self) -> dict:
-        done = self.db.scalar(select(SystemConfig).where(SystemConfig.config_key == "init_steps_done"))
-        done_steps = json.loads(done.config_value) if done else []
-        return {"steps": self.STEPS, "done": done_steps, "finished": len(done_steps) == len(self.STEPS)}
+        row = self.uow.system_configs.by_key("init_steps_done")
+        done = loads_json(row.config_value, default=[]) if row else []
+        if not isinstance(done, list):
+            done = []
+        return {
+            "steps": self.STEPS,
+            "done": done,
+            "finished": len(done) == len(self.STEPS),
+            "missing": [step for step in self.STEPS if step not in done],
+        }
 
     def run_step(self, step: str) -> dict:
         if step not in self.STEPS:
-            raise ValueError("invalid step")
-        st = self.status()
-        done = st["done"]
+            raise ValueError(f"invalid step: {step}")
+        state = self.status()
+        done = list(state["done"])
         if step not in done:
             done.append(step)
-            SettingsService(self.db).update("init_steps_done", done)
-            write_audit(self.db, action="init.run_step", detail=f"step={step}; status=completed")
-            self.db.commit()
+            self.settings_service.update("init_steps_done", done)
+            write_audit(self.uow.audit_logs, action="init.run_step", detail=f"step={step}; status=completed")
         else:
-            write_audit(self.db, action="init.run_step", detail=f"step={step}; status=already_done")
-            self.db.commit()
+            write_audit(self.uow.audit_logs, action="init.run_step", detail=f"step={step}; status=already_done")
+        self.uow.commit()
         return {"step": step, "status": "completed", "done": done}
 
     def finish(self) -> dict:
-        SettingsService(self.db).update("init_steps_done", self.STEPS)
-        SettingsService(self.db).update("init_finished", {"finished_at": datetime.utcnow().isoformat()})
-        write_audit(self.db, action="init.finish", detail="status=completed")
-        self.db.commit()
+        self.settings_service.update("init_steps_done", self.STEPS)
+        self.settings_service.update("init_finished", {"finished_at": utcnow().isoformat()})
+        write_audit(self.uow.audit_logs, action="init.finish", detail="status=completed")
+        self.uow.commit()
         return {"status": "completed"}
 
 
 class ReplayService:
-    def __init__(self, db: Session) -> None:
-        self.db = db
+    """Read model over the replay records written by the pipeline.
 
-    def ensure_seed(self) -> None:
-        exist = self.db.scalar(select(ReplayRecord).limit(1))
-        if exist is not None:
-            return
-        self.db.add(
-            ReplayRecord(
-                trade_date=date.today(),
-                symbol="000001",
-                strategy_key="platform_breakout",
-                recommendation_level="B",
-                record_json=json.dumps({"result": "paper_win"}, ensure_ascii=True),
-            )
-        )
-        self.db.commit()
+    The service never fabricates demo rows. An empty replay centre means the
+    pipeline has not produced anything yet, which is the honest answer.
+    """
+
+    def __init__(self, uow: UnitOfWork) -> None:
+        self.uow = uow
 
     def days(self) -> list[str]:
-        self.ensure_seed()
-        rows = self.db.scalars(select(ReplayRecord.trade_date).distinct().order_by(desc(ReplayRecord.trade_date))).all()
-        return [r.isoformat() for r in rows]
+        return self.uow.replay_records.days()
 
-    def by_day(self, trade_date: date) -> list[ReplayRecord]:
-        self.ensure_seed()
-        return list(self.db.scalars(select(ReplayRecord).where(ReplayRecord.trade_date == trade_date)).all())
+    def by_day(self, trade_date) -> list[ReplayRecord]:
+        return self.uow.replay_records.by_day(trade_date)
 
     def by_symbol(self, symbol: str) -> list[ReplayRecord]:
-        self.ensure_seed()
-        return list(self.db.scalars(select(ReplayRecord).where(ReplayRecord.symbol == symbol)).all())
+        return self.uow.replay_records.by_symbol(symbol)
 
     def by_strategy(self, strategy_key: str) -> list[ReplayRecord]:
-        self.ensure_seed()
-        return list(self.db.scalars(select(ReplayRecord).where(ReplayRecord.strategy_key == strategy_key)).all())
+        return self.uow.replay_records.by_strategy(strategy_key)
 
 
 class AdminService:
-    def __init__(self, db: Session) -> None:
-        self.db = db
+    """Operational endpoints: metrics, audit log, backup and restore."""
+
+    def __init__(self, uow: UnitOfWork) -> None:
+        self.uow = uow
 
     def _audit_best_effort(self, action: str, detail: str) -> str | None:
         try:
-            write_audit(self.db, action=action, detail=detail)
-            self.db.commit()
+            write_audit(self.uow.audit_logs, action=action, detail=detail)
+            self.uow.commit()
             return None
         except SQLAlchemyError as exc:
-            self.db.rollback()
+            self.uow.rollback()
             return str(exc)
 
     def _resolve_sqlite_path(self) -> Path | None:
@@ -195,17 +210,14 @@ class AdminService:
             raw_path = url[len("sqlite://") :]
         else:
             return None
-        # `sqlite:///:memory:` and similar URI-based in-memory DBs are not file-backed.
-        normalized = raw_path.strip().lower()
-        if not normalized or ":memory:" in normalized:
+        if not raw_path.strip() or ":memory:" in raw_path.strip().lower():
             return None
         return Path(unquote(raw_path)).expanduser().resolve()
 
     def _backup_root(self) -> Path:
-        root = Path(__file__).resolve().parents[4]
-        target = root / "data" / "backups"
-        target.mkdir(parents=True, exist_ok=True)
-        return target
+        root = settings.backup_dir
+        root.mkdir(parents=True, exist_ok=True)
+        return root
 
     def list_backups(self) -> list[dict]:
         backup_root = self._backup_root()
@@ -220,26 +232,23 @@ class AdminService:
             for file in files
         ]
 
-    def audit_logs(self) -> list[AuditLog]:
-        return list(self.db.scalars(select(AuditLog).order_by(desc(AuditLog.created_at)).limit(200)).all())
+    def audit_logs(self, limit: int = 200) -> list[AuditLog]:
+        return self.uow.audit_logs.recent(limit=limit)
 
     def metrics(self) -> dict:
         db_status = "ok"
         try:
-            self.db.execute(text("SELECT 1"))
+            self.uow.session.execute(text("SELECT 1"))
         except SQLAlchemyError:
             db_status = "degraded"
-        unread_count = len(self.db.scalars(select(Notification).where(Notification.status == "unread")).all())
-        risk_recent = len(self.db.scalars(select(RiskEvent).order_by(desc(RiskEvent.created_at)).limit(50)).all())
-        latest_sync = self.db.scalar(select(SyncJob).order_by(desc(SyncJob.created_at)))
-        kill_switch = self.db.scalar(select(KillSwitchStatus).order_by(desc(KillSwitchStatus.updated_at)))
+        unread_count = self.uow.notifications.count_unread()
+        risk_recent = len(self.uow.risk_events.recent(limit=50))
+        latest_sync = self.uow.sync_jobs.latest()
+        kill_switch = self.uow.kill_switch.current()
         backups = self.list_backups()
         return {
-            "timestamp": datetime.utcnow().isoformat(),
-            "services": {
-                "api": "ok",
-                "db": db_status,
-            },
+            "timestamp": utcnow().isoformat(),
+            "services": {"api": "ok", "db": db_status},
             "overview": {
                 "unread_notifications": unread_count,
                 "recent_risk_events": risk_recent,
@@ -257,7 +266,7 @@ class AdminService:
         if backups:
             try:
                 backup_dt = datetime.fromisoformat(str(backups[0]["updated_at"]))
-                fresh_backup = (datetime.utcnow() - backup_dt).total_seconds() <= 24 * 3600
+                fresh_backup = (utcnow() - backup_dt).total_seconds() <= 24 * 3600
             except ValueError:
                 fresh_backup = False
         degraded_reasons: list[str] = []
@@ -279,11 +288,10 @@ class AdminService:
 
     def disaster_recovery_readiness(self) -> dict:
         backups = self.list_backups()
-        kill_switch = self.db.scalar(select(KillSwitchStatus).order_by(desc(KillSwitchStatus.updated_at)))
-        can_restore = len(backups) > 0
+        kill_switch = self.uow.kill_switch.current()
         checklist = {
-            "backup_available": can_restore,
-            "kill_switch_control_ready": bool(kill_switch is not None),
+            "backup_available": len(backups) > 0,
+            "kill_switch_control_ready": kill_switch is not None,
             "audit_log_writable": True,
         }
         score = int(sum(1 for _, passed in checklist.items() if passed) / max(len(checklist), 1) * 100)
@@ -292,21 +300,28 @@ class AdminService:
             "status": "ready" if score >= 80 else "partial",
             "checklist": checklist,
             "latest_backup_marker": backups[0]["marker"] if backups else "",
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": utcnow().isoformat(),
         }
 
     def backup(self) -> dict:
-        marker = datetime.utcnow().strftime("%Y%m%d%H%M%S")
+        marker = utcnow().strftime("%Y%m%d%H%M%S")
         source_db = self._resolve_sqlite_path()
         if source_db is None:
-            self._audit_best_effort(action="admin.backup", detail=f"marker={marker}; status=skipped_non_sqlite")
-            return {"status": "skipped", "message": "non-sqlite database is not handled by local file backup", "marker": marker}
+            self._audit_best_effort(
+                action="admin.backup", detail=f"marker={marker}; status=skipped_non_sqlite"
+            )
+            return {
+                "status": "skipped",
+                "message": "non-sqlite database is not handled by local file backup",
+                "marker": marker,
+            }
         if not source_db.exists():
-            self._audit_best_effort(action="admin.backup", detail=f"marker={marker}; status=source_missing")
+            self._audit_best_effort(
+                action="admin.backup", detail=f"marker={marker}; status=source_missing"
+            )
             return {"status": "failed", "message": "source database file not found", "marker": marker}
 
         backup_file = self._backup_root() / f"stock_assistant_{marker}.db"
-        # Log backup intent before file copy so restore keeps an admin.backup trace.
         self._audit_best_effort(
             action="admin.backup",
             detail=f"marker={marker}; status=started; source={source_db}; target={backup_file}",
@@ -316,7 +331,7 @@ class AdminService:
             action="admin.backup",
             detail=f"marker={marker}; status=completed; source={source_db}; target={backup_file}",
         )
-        payload: dict[str, object] = {
+        payload: dict = {
             "status": "ok",
             "message": "backup created",
             "marker": marker,
@@ -331,8 +346,13 @@ class AdminService:
     def restore(self, marker: str | None = None) -> dict:
         source_db = self._resolve_sqlite_path()
         if source_db is None:
-            self._audit_best_effort(action="admin.restore", detail=f"marker={marker or ''}; status=skipped_non_sqlite")
-            return {"status": "skipped", "message": "non-sqlite database is not handled by local file restore"}
+            self._audit_best_effort(
+                action="admin.restore", detail=f"marker={marker or ''}; status=skipped_non_sqlite"
+            )
+            return {
+                "status": "skipped",
+                "message": "non-sqlite database is not handled by local file restore",
+            }
 
         backups = self.list_backups()
         if not backups:
@@ -343,7 +363,9 @@ class AdminService:
         if marker:
             matched = next((item for item in backups if item["marker"] == marker), None)
             if matched is None:
-                self._audit_best_effort(action="admin.restore", detail=f"marker={marker}; status=failed; reason=not_found")
+                self._audit_best_effort(
+                    action="admin.restore", detail=f"marker={marker}; status=failed; reason=not_found"
+                )
                 return {"status": "failed", "message": f"backup marker {marker} not found"}
             selected = matched
 
@@ -361,7 +383,7 @@ class AdminService:
             action="admin.restore",
             detail=f"marker={selected['marker']}; status=completed; source={backup_file}; target={source_db}",
         )
-        payload: dict[str, object] = {
+        payload: dict = {
             "status": "ok",
             "message": "restore completed",
             "marker": selected["marker"],

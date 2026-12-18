@@ -1,19 +1,29 @@
+"""Broker adapter abstraction.
+
+The domain only ever talks to BrokerBase. The mock broker simulates a local
+exchange and never reaches a real account. A real adapter must implement the
+same eight methods before it can be enabled.
+"""
+
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, field
+from typing import Any
 
-from app.core.config import settings
+from stock_common.clock import utcnow
+from stock_config.settings import settings
 
 
 @dataclass
 class BrokerOrderResult:
     status: str
     broker_order_id: str
-    detail: dict
+    detail: dict = field(default_factory=dict)
 
 
 class BrokerBase:
+    """Interface every broker integration must implement."""
+
     provider: str = "base"
 
     def provider_name(self) -> str:
@@ -56,20 +66,23 @@ class BrokerBase:
         raise NotImplementedError
 
     def ping(self) -> dict:
-        return {"status": "ok", "time": datetime.utcnow().isoformat()}
+        return {"status": "ok", "time": utcnow().isoformat()}
 
 
 class MockBroker(BrokerBase):
+    """Deterministic local simulation. It never submits a real order."""
+
     provider = "mock"
 
     def preview_order(self, payload: dict) -> dict:
         return {"status": "ok", "estimated_cost": round(payload["price"] * payload["quantity"], 2)}
 
     def place_order(self, payload: dict) -> BrokerOrderResult:
+        # The mock exchange fills immediately at the requested price.
         return BrokerOrderResult(
-            status="accepted",
-            broker_order_id=f"mock-{int(datetime.utcnow().timestamp())}",
-            detail={"payload": payload},
+            status="filled",
+            broker_order_id=f"mock-{int(utcnow().timestamp() * 1000)}",
+            detail={"payload": payload, "simulated": True},
         )
 
     def cancel_order(self, broker_order_id: str) -> dict:
@@ -100,18 +113,27 @@ class MockBroker(BrokerBase):
                 "query_orders": True,
                 "query_trades": True,
             },
-            "note": "mock broker for local simulation",
+            "note": "mock broker for local simulation; no real order is ever sent",
         }
 
 
 class EastMoneyAdapter(BrokerBase):
+    """Placeholder for a future East Money integration.
+
+    No private broker protocol is implemented. The adapter reports that it is
+    not ready so the risk engine can refuse live trading instead of failing
+    halfway through.
+    """
+
     provider = "eastmoney"
 
     def preview_order(self, payload: dict) -> dict:
         return {"status": "not_implemented", "message": "eastmoney adapter placeholder"}
 
     def place_order(self, payload: dict) -> BrokerOrderResult:
-        return BrokerOrderResult(status="rejected", broker_order_id="N/A", detail={"reason": "not_implemented"})
+        return BrokerOrderResult(
+            status="rejected", broker_order_id="N/A", detail={"reason": "not_implemented"}
+        )
 
     def cancel_order(self, broker_order_id: str) -> dict:
         return {"status": "not_implemented", "broker_order_id": broker_order_id}
@@ -142,11 +164,12 @@ class EastMoneyAdapter(BrokerBase):
                 "query_trades": False,
             },
             "required_fields": ["broker account", "session token", "signature config"],
-            "note": "phase6 skeleton only, no private protocol implemented",
+            "note": "skeleton only, no private protocol implemented",
         }
 
 
 def get_broker(provider: str | None = None) -> BrokerBase:
+    """Return the configured broker adapter."""
     target = (provider or settings.broker_provider).lower().strip()
     if target == "eastmoney":
         return EastMoneyAdapter()

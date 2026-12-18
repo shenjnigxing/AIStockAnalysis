@@ -1,57 +1,116 @@
+import Link from "next/link";
+
 import { AutoRefresh } from "../../components/auto-refresh";
 import { PageStateBanner } from "../../components/page-state-banner";
-import { fetchApiResult } from "../../../lib/api";
+import { fetchRecommendationBySymbol } from "../../../lib/api";
 import { resolvePageState } from "../../../lib/view-state";
 
-type RecommendationSnapshot = {
-  recommendation_level: string;
-  total_score: number;
-  final_rank: number;
-  action_suggestion: string;
+const levelLabels: Record<string, string> = {
+  A: "A · 重点关注",
+  B: "B · 观察等待",
+  C: "C · 研究参考",
+  D: "D · 规避"
 };
 
+const actionLabels: Record<string, string> = {
+  execute: "执行前复核",
+  execute_with_caution: "谨慎观察",
+  watch_breakout: "观察突破",
+  observe: "持续观察",
+  research: "进一步研究",
+  avoid: "暂不考虑"
+};
+
+function asList(value: unknown): string[] {
+  return Array.isArray(value) ? value.map((item) => String(item)) : [];
+}
+
 export default async function StockDetailPage({ params }: { params: { symbol: string } }) {
-  const recommendationRes = await fetchApiResult<{ items: Array<RecommendationSnapshot & { symbol: string }> }>(
-    "/api/recommendation/top?limit=200",
-    { items: [] }
+  const symbol = params.symbol;
+  const result = await fetchRecommendationBySymbol(symbol);
+  const item = result ?? null;
+  const pageState = resolvePageState(
+    [{ data: item, ok: result !== null, error: result === null ? "not_found" : null }],
+    item !== null
   );
-  const recommendation = recommendationRes.data.items.find((item) => item.symbol === params.symbol) ?? null;
-  const pageState = resolvePageState([recommendationRes], recommendation !== null);
-  const levelLabels: Record<string, string> = { A: "优先研究", B: "重点观察", C: "一般观察", D: "暂不考虑" };
-  const actionLabels: Record<string, string> = { execute: "执行前复核", execute_with_caution: "谨慎观察", watch_breakout: "观察突破", observe: "持续观察", research: "进一步研究", avoid: "暂不考虑" };
+
+  const reasons = asList(item?.reasons);
+  const riskTags = asList(item?.risk_tags);
+  const counterArguments = asList(item?.counter_arguments);
+  const hitStrategies = asList(item?.hit_strategies);
 
   return (
     <main className="container">
-      <h1>个股推荐详情</h1>
+      <h1>个股详情：{symbol}</h1>
       <AutoRefresh intervalSeconds={20} />
-      <PageStateBanner state={pageState} detail={`证券代码：${params.symbol}`} />
+      <PageStateBanner
+        state={pageState}
+        detail={
+          item
+            ? "推荐数据已加载，结论仅供研究参考"
+            : "暂无该标的的推荐记录，请先运行筛选与推荐流水线"
+        }
+      />
+
       <div className="card">
-        <p className="panelDescription">本页展示最近一次推荐运行中的研究快照，不代表完整实时行情或交易指令。</p>
-        {!recommendation ? (
-          <p>暂无推荐快照，请先执行“推荐运行”。</p>
-        ) : (
-          <table className="table">
-            <tbody>
-              <tr>
-                <th>推荐等级</th>
-                <td>{levelLabels[recommendation.recommendation_level] ?? recommendation.recommendation_level}</td>
-              </tr>
-              <tr>
-                <th>总分</th>
-                <td>{recommendation.total_score}</td>
-              </tr>
-              <tr>
-                <th>排名</th>
-                <td>{recommendation.final_rank}</td>
-              </tr>
-              <tr>
-                <th>操作建议</th>
-                <td>{actionLabels[recommendation.action_suggestion] ?? "待评估"}</td>
-              </tr>
-            </tbody>
-          </table>
-        )}
+        <div className="recommendationConfig">
+          <div>
+            <h2>推荐结论</h2>
+            <p>
+              <Link href="/recommendations">返回推荐榜单</Link>
+            </p>
+          </div>
+          <div className="recommendationConfigFacts">
+            <span>推荐等级</span>
+            <strong>{item ? levelLabels[String(item.recommendation_level)] ?? String(item.recommendation_level) : "暂无"}</strong>
+            <span>综合评分</span>
+            <strong>{item ? String(item.total_score) : "-"}</strong>
+            <span>量化分 / 风险分</span>
+            <strong>{item ? `${String(item.quant_score)} / ${String(item.risk_score)}` : "-"}</strong>
+            <span>置信度</span>
+            <strong>{item ? String(item.confidence_level) : "-"}</strong>
+            <span>建议动作</span>
+            <strong>{item ? actionLabels[String(item.action_suggestion)] ?? String(item.action_suggestion) : "-"}</strong>
+          </div>
+        </div>
       </div>
+
+      <div className="card">
+        <h2>命中战法</h2>
+        <p>{hitStrategies.length ? hitStrategies.join("、") : "暂无命中战法记录"}</p>
+      </div>
+
+      <div className="card">
+        <h2>推荐理由</h2>
+        <ul>
+          {reasons.map((reason) => (
+            <li key={reason}>{reason}</li>
+          ))}
+          {!reasons.length && <li className="dataEmpty">暂无推荐理由</li>}
+        </ul>
+      </div>
+
+      <div className="card">
+        <h2>风险标签</h2>
+        <p>{riskTags.length ? riskTags.join("、") : "暂无风险标签"}</p>
+      </div>
+
+      <div className="card">
+        <h2>反方观点</h2>
+        <ul>
+          {counterArguments.map((argument) => (
+            <li key={argument}>{argument}</li>
+          ))}
+          {!counterArguments.length && <li className="dataEmpty">暂无反方观点</li>}
+        </ul>
+      </div>
+
+      {item?.llm_explanation ? (
+        <div className="card">
+          <h2>模型解释</h2>
+          <p>{item.llm_explanation}</p>
+        </div>
+      ) : null}
     </main>
   );
 }

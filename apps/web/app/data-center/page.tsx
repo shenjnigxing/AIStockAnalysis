@@ -1,4 +1,5 @@
 import { AutoRefresh } from "../components/auto-refresh";
+import { ResearchPipelinePanel } from "../components/research-pipeline-panel";
 import { ApiActionFieldsForm } from "../components/api-action-fields-form";
 import { PageStateBanner } from "../components/page-state-banner";
 import { fetchApiResult } from "../../lib/api";
@@ -66,10 +67,11 @@ function issueTypeLabel(value: string): string {
 }
 
 export default async function DataCenterPage() {
-  const [jobsRes, issuesRes, systemRes] = await Promise.all([
+  const [jobsRes, issuesRes, systemRes, pipelineRes] = await Promise.all([
     fetchApiResult<{ items: DataJob[] }>("/api/data/jobs", { items: [] }),
     fetchApiResult<{ items: QualityIssue[] }>("/api/data/quality/issues", { items: [] }),
-    fetchApiResult<{ market_data_provider?: string }>("/api/system/status", {})
+    fetchApiResult<{ market_data_provider?: string }>("/api/system/status", {}),
+    fetchApiResult("/api/pipeline/latest", { has_run: false, count: 0, items: [] })
   ]);
   const jobs = jobsRes.data.items ?? [];
   const issues = issuesRes.data.items ?? [];
@@ -96,6 +98,8 @@ export default async function DataCenterPage() {
       </div>
       <AutoRefresh intervalSeconds={20} />
       <PageStateBanner state={pageState} detail={pageState === "ready" ? "数据服务连接正常" : "部分数据暂不可用，请检查数据服务状态"} />
+
+      <ResearchPipelinePanel initial={pipelineRes.data.has_run ? pipelineRes.data.items[0] : null} />
 
       <section className="dataMetricGrid" aria-label="数据中心概览">
         <article className="dataMetric"><span>同步任务</span><strong>{jobs.length}</strong><small>最近加载的任务记录</small></article>

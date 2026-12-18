@@ -1,14 +1,16 @@
 import { AutoRefresh } from "../components/auto-refresh";
+import { ResearchPipelinePanel } from "../components/research-pipeline-panel";
 import { PageStateBanner } from "../components/page-state-banner";
 import { fetchApiResult } from "../../lib/api";
 import { resolvePageState } from "../../lib/view-state";
 
 export default async function DashboardPage() {
-  const [statusRes, recsRes, runtimeRes, drRes] = await Promise.all([
+  const [statusRes, recsRes, runtimeRes, drRes, pipelineRes] = await Promise.all([
     fetchApiResult("/api/system/status", { status: "不可达", environment: "unknown" }),
     fetchApiResult("/api/recommendation/top?limit=20", { items: [] as Array<Record<string, unknown>> }),
     fetchApiResult("/api/admin/runtime-health", { status: "degraded", services: {}, resilience: {} as Record<string, unknown>, degraded_reasons: [] as string[] }),
-    fetchApiResult("/api/admin/dr/readiness", { score: 0, status: "partial", checklist: {} as Record<string, boolean> })
+    fetchApiResult("/api/admin/dr/readiness", { score: 0, status: "partial", checklist: {} as Record<string, boolean> }),
+    fetchApiResult("/api/pipeline/latest", { has_run: false, count: 0, items: [] })
   ]);
   const recs = recsRes.data.items;
   const pageState = resolvePageState([statusRes, recsRes, runtimeRes, drRes], recs.length > 0 && statusRes.data.status !== "不可达");
@@ -32,6 +34,7 @@ export default async function DashboardPage() {
       <h1>总览看板</h1>
       <AutoRefresh intervalSeconds={20} />
       <PageStateBanner state={pageState} detail={pageState === "ready" ? "核心研究服务已响应" : "部分服务或研究数据暂不可用"} />
+      <ResearchPipelinePanel initial={pipelineRes.data.has_run ? pipelineRes.data.items[0] : null} />
       <section className="campusMetricRow">
         <div className="metricCard">
           <small>系统状态</small>

@@ -1,3 +1,10 @@
+"""LLM explanation layer.
+
+The model may only explain, supplement and arbitrate. It is never allowed to
+produce the recommendation score, and every failure degrades to a clearly
+labelled deterministic fallback instead of breaking the pipeline.
+"""
+
 from __future__ import annotations
 
 import json
@@ -5,7 +12,10 @@ from dataclasses import dataclass
 from typing import Any
 from urllib import error, request
 
-from app.core.config import settings
+from stock_config.settings import settings
+
+#: The model may only move a score inside this band.
+MAX_ADJUSTMENT = 4.0
 
 
 @dataclass
@@ -35,6 +45,8 @@ class LLMExplainerBase:
 
 
 class MockLLMExplainer(LLMExplainerBase):
+    """Deterministic test double. It never changes a score."""
+
     provider_name = "mock"
 
     def explain(
@@ -47,8 +59,6 @@ class MockLLMExplainer(LLMExplainerBase):
         hit_strategies: list[str],
         risk_tags: list[str],
     ) -> LLMExplainResult:
-        # Mock is a deterministic test double, not an independent model opinion.
-        # It must never change a quantitative recommendation score.
         adjustment = 0.0
         risk_desc = "、".join(risk_tags[:3]) if risk_tags else "暂无显著风险标签"
         strategies_desc = "、".join(hit_strategies[:4]) if hit_strategies else "无明确命中战法"
@@ -56,7 +66,7 @@ class MockLLMExplainer(LLMExplainerBase):
             f"MOCK（非真实模型推理）占位说明 {symbol}：市场状态={market_state}，"
             f"命中战法={strategies_desc}，风险={risk_desc}；未进行独立 AI 判断，评分修正为 0。"
         )
-        counters = []
+        counters: list[str] = []
         if market_state in {"weak", "panic"}:
             counters.append("市场环境偏弱，建议缩小仓位并延后确认。")
         if "low_liquidity" in risk_tags:
@@ -73,6 +83,8 @@ class MockLLMExplainer(LLMExplainerBase):
 
 
 class OpenAICompatExplainer(LLMExplainerBase):
+    """Talks to any OpenAI-compatible chat completions endpoint."""
+
     provider_name = "openai_compat"
 
     def __init__(self, base_url: str, model: str, api_key: str) -> None:
@@ -112,8 +124,9 @@ class OpenAICompatExplainer(LLMExplainerBase):
         message = choices[0].get("message", {})
         content = message.get("content", "")
         if isinstance(content, list):
-            text_parts = [str(item.get("text", "")) for item in content if isinstance(item, dict)]
-            content = "".join(text_parts)
+            content = "".join(
+                str(item.get("text", "")) for item in content if isinstance(item, dict)
+            )
         if not isinstance(content, str):
             return {}
         try:
@@ -201,7 +214,7 @@ class OpenAICompatExplainer(LLMExplainerBase):
         counters = [str(item) for item in counters_raw][:4] if isinstance(counters_raw, list) else []
         return LLMExplainResult(
             provider=self.provider_name,
-            adjustment=max(-4.0, min(4.0, round(adjustment, 2))),
+            adjustment=max(-MAX_ADJUSTMENT, min(MAX_ADJUSTMENT, round(adjustment, 2))),
             explanation=explanation or f"LLM({self.provider_name}) 未返回有效解释。",
             counter_arguments=counters,
             degraded=False,
@@ -209,6 +222,7 @@ class OpenAICompatExplainer(LLMExplainerBase):
 
 
 def get_llm_explainer(provider: str | None = None) -> LLMExplainerBase:
+    """Return the configured explainer, defaulting to the deterministic mock."""
     target = (provider or settings.llm_provider).strip().lower()
     if target in {"openai", "openai_compat"}:
         return OpenAICompatExplainer(
@@ -217,4 +231,3 @@ def get_llm_explainer(provider: str | None = None) -> LLMExplainerBase:
             api_key=settings.llm_openai_api_key,
         )
     return MockLLMExplainer()
-

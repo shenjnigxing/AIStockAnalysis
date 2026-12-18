@@ -1,62 +1,64 @@
-from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+"""Notification centre endpoints."""
 
-from app.api.deps import get_db
-from app.services.system_ops import NotificationService, SettingsService
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends
+
+from app import container
+from app.api.deps import get_uow
+from app.schemas.ops import MarkReadRequest, NotificationCreateRequest, NotificationSettingsRequest
+from stock_db.repositories.unit_of_work import UnitOfWork
 
 router = APIRouter()
 
 
 @router.get("")
-def notifications(unread_only: bool = False, db: Session = Depends(get_db)) -> dict:
-    rows = NotificationService(db).list(unread_only=unread_only)
+def notifications(unread_only: bool = False, uow: UnitOfWork = Depends(get_uow)) -> dict:
+    rows = container.notifications(uow).list(unread_only=unread_only)
     items = [
         {
-            "id": n.id,
-            "source_type": n.source_type,
-            "level": n.level,
-            "title": n.title,
-            "body": n.body,
-            "status": n.status,
-            "created_at": n.created_at.isoformat(),
+            "id": row.id,
+            "source_type": row.source_type,
+            "level": row.level,
+            "title": row.title,
+            "body": row.body,
+            "status": row.status,
+            "created_at": row.created_at.isoformat(),
         }
-        for n in rows
+        for row in rows
     ]
-    return {
-        "count": len(items),
-        "items": items,
-    }
+    return {"count": len(items), "items": items}
 
 
 @router.post("/mark-read")
-def mark_read(payload: dict, db: Session = Depends(get_db)) -> dict:
-    ids = payload.get("ids", [])
-    count = NotificationService(db).mark_read(ids)
-    return {"marked": count}
+def mark_read(payload: MarkReadRequest, uow: UnitOfWork = Depends(get_uow)) -> dict:
+    return {"marked": container.notifications(uow).mark_read(payload.ids)}
 
 
 @router.post("/test")
-def notify_test(payload: dict, db: Session = Depends(get_db)) -> dict:
-    n = NotificationService(db).create(
-        source_type=payload.get("source_type", "system"),
-        level=payload.get("level", "info"),
-        title=payload.get("title", "test notification"),
-        body=payload.get("body", "test"),
-        dedupe_key=payload.get("dedupe_key", ""),
+def notify_test(payload: NotificationCreateRequest, uow: UnitOfWork = Depends(get_uow)) -> dict:
+    notification = container.notifications(uow).create(
+        source_type=payload.source_type,
+        level=payload.level,
+        title=payload.title,
+        body=payload.body,
+        dedupe_key=payload.dedupe_key,
     )
-    return {"id": n.id}
+    return {"id": notification.id}
 
 
 @router.get("/settings")
-def notification_settings(db: Session = Depends(get_db)) -> dict:
-    all_settings = SettingsService(db).get_all()
-    target = [s for s in all_settings if s.config_key == "notification"]
+def notification_settings(uow: UnitOfWork = Depends(get_uow)) -> dict:
+    rows = container.settings_service(uow).get_all()
+    target = [row for row in rows if row.config_key == "notification"]
     if not target:
         return {"notification": {"in_app": True, "email": False}}
     return {"notification": target[0].config_value}
 
 
 @router.post("/settings")
-def notification_settings_update(payload: dict, db: Session = Depends(get_db)) -> dict:
-    row = SettingsService(db).update("notification", payload.get("notification", {}))
+def notification_settings_update(
+    payload: NotificationSettingsRequest, uow: UnitOfWork = Depends(get_uow)
+) -> dict:
+    row = container.settings_service(uow).update("notification", payload.notification)
     return {"config_key": row.config_key, "config_value": row.config_value}

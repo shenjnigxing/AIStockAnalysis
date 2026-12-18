@@ -1,13 +1,9 @@
-from contextvars import ContextVar
+"""Compatibility shim for the request identifier context.
 
+The context holder now lives in stock_logger.audit so that the domain layer
+can stamp audit entries without importing the HTTP application.
+"""
 
-_request_id_ctx: ContextVar[str] = ContextVar("request_id", default="-")
+from stock_logger.audit import clear_request_id, get_request_id, set_request_id
 
-
-def set_request_id(request_id: str) -> None:
-    _request_id_ctx.set(request_id)
-
-
-def get_request_id() -> str:
-    return _request_id_ctx.get()
-
+__all__ = ["clear_request_id", "get_request_id", "set_request_id"]
