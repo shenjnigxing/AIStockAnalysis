@@ -452,6 +452,39 @@ def test_daily_sync_rejects_duplicate_dates_without_checkpoint_advance(uow: Unit
     assert uow.daily_bars.between("000007", "mock") == []
 
 
+def test_daily_sync_rejects_missing_known_open_dates(uow: UnitOfWork) -> None:
+    from stock_common.json_utils import loads_json
+    from stock_db.models import TradingCalendar
+
+    uow.session.add_all([
+        TradingCalendar(trade_date=date(2026, 2, 2), is_open=True),
+        TradingCalendar(trade_date=date(2026, 2, 3), is_open=True),
+    ])
+    checkpoint = uow.sync_checkpoints.get_or_create("daily", "000008")
+    checkpoint.checkpoint_value = "2026-02-01"
+    uow.commit()
+
+    fetched = [{
+        "trade_date": date(2026, 2, 2),
+        "open": 10.0,
+        "high": 10.5,
+        "low": 9.5,
+        "close": 10.1,
+        "volume": 1000,
+        "amount": 10100,
+    }]
+    job = _fake_daily_sync_service(uow, fetched).sync_daily(
+        ["000008"], date(2026, 2, 2), date(2026, 2, 3)
+    )
+
+    saved_checkpoint = uow.sync_checkpoints.get_or_create("daily", "000008")
+    result = loads_json(job.result_json, default={})
+    assert job.status == "partial"
+    assert saved_checkpoint.checkpoint_value == "2026-02-01"
+    assert result["calendar_validation_by_symbol"]["000008"] == "failed_missing_known_open_dates"
+    assert uow.daily_bars.between("000008", "mock") == []
+
+
 # ----------------------------------------------------------------------
 # strategy engine
 # ----------------------------------------------------------------------
