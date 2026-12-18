@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -17,6 +18,7 @@ from app.schemas.data_sync import (
     SyncRealtimeRequest,
 )
 from stock_db.repositories.unit_of_work import UnitOfWork
+from research_core.pit_universe import PITUniverseService
 
 router = APIRouter()
 
@@ -106,3 +108,12 @@ def list_quality_issues(limit: int = 100, uow: UnitOfWork = Depends(get_uow)) ->
         for issue in container.data_sync(uow).list_quality_issues(limit=limit)
     ]
     return {"items": items, "count": len(items)}
+
+
+@router.get("/pit-coverage")
+def pit_universe_coverage(
+    trade_date: date, symbols: str, uow: UnitOfWork = Depends(get_uow)
+) -> dict:
+    """Report dated ST/industry/market-cap snapshot coverage without current-data fallback."""
+    requested_symbols = [item.strip() for item in symbols.split(",") if item.strip()]
+    return PITUniverseService(uow).coverage(trade_date, requested_symbols)
