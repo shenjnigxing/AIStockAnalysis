@@ -329,6 +329,8 @@ class BacktestTrade(Base):
     price: Mapped[float] = mapped_column(Float)
     quantity: Mapped[int] = mapped_column(Integer)
     trade_time: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    signal_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    signal_price: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 
 class BacktestEquityCurve(Base):
