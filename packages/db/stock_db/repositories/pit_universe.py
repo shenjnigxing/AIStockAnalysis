@@ -65,7 +65,7 @@ class SecurityPITSnapshotRepository:
             if prior is not None:
                 conflicts = [
                     field for field in self._IMMUTABLE_FIELDS
-                    if getattr(prior, field) != values.get(field)
+                    if (prior.get(field) if isinstance(prior, dict) else getattr(prior, field)) != values.get(field)
                 ]
                 if conflicts:
                     raise ValueError(
