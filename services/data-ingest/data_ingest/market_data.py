@@ -525,6 +525,64 @@ class AkshareMarketDataAdapter:
             )
         return rows
 
+    def fetch_daily_bars_adjusted(self, symbol: str, start_date: date, end_date: date, adjust: str) -> list[dict]:
+        """Fetch explicitly adjusted daily bars; never relabel raw stored prices."""
+        if adjust not in {"qfq", "hfq"}:
+            raise ValueError("adjust must be qfq or hfq")
+        if self.mock_enabled:
+            raise RuntimeError("模拟行情不提供真实复权因子，无法计算前复权/后复权。")
+        if self._ak is None:
+            raise RuntimeError(self._missing_dependency_message())
+
+        start = start_date.strftime("%Y%m%d")
+        end = end_date.strftime("%Y%m%d")
+        failures: list[str] = []
+        endpoints = (
+            ("stock_zh_a_hist_em", lambda fn: fn(symbol=symbol, period="daily", start_date=start, end_date=end, adjust=adjust)),
+            ("stock_zh_a_hist_sina", lambda fn: fn(symbol=f"{market_prefix(symbol)}{symbol}", period="daily", start_date=start, end_date=end, adjust=adjust)),
+        )
+        frame = None
+        upstream = ""
+        for endpoint, invoke in endpoints:
+            fn, resolved = _resolve(self._ak, endpoint)
+            if fn is None:
+                failures.append(f"{endpoint}: endpoint unavailable")
+                continue
+            try:
+                candidate = invoke(fn)
+                if candidate is None or candidate.empty:
+                    raise ValueError("返回空数据")
+                frame, upstream = candidate, resolved
+                break
+            except Exception as exc:
+                failures.append(f"{endpoint}: {type(exc).__name__}: {exc}")
+        if frame is None or frame.empty:
+            raise RuntimeError(f"{adjust} 复权行情获取失败：" + "；".join(failures))
+
+        columns = list(frame.columns)
+        fields = {
+            key: self._column_or_raise(columns, DAILY_COLUMNS, key, upstream)
+            for key in ("trade_date", "open", "high", "low", "close", "volume", "amount")
+        }
+        rows: list[dict] = []
+        for _, row in frame.iterrows():
+            trade_date = _to_date(row[fields["trade_date"]])
+            if trade_date is None:
+                continue
+            rows.append({
+                "symbol": symbol, "trade_date": trade_date,
+                "open": _to_float(row[fields["open"]]),
+                "high": _to_float(row[fields["high"]]),
+                "low": _to_float(row[fields["low"]]),
+                "close": _to_float(row[fields["close"]]),
+                "volume": _to_float(row[fields["volume"]]),
+                "amount": _to_float(row[fields["amount"]]),
+            })
+        if not rows:
+            raise RuntimeError(f"{upstream} 未返回可用的 {adjust} 复权K线。")
+        self._upstream_usage[f"daily_{adjust}"] = upstream
+        return rows
+
     def fetch_minute_bars(self, symbol: str, start_time: datetime, end_time: datetime) -> list[dict]:
         if self.mock_enabled:
             rows = []
