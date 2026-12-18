@@ -161,6 +161,58 @@ def test_cash_and_position_stay_in_sync_after_a_fill(uow: UnitOfWork) -> None:
 # ----------------------------------------------------------------------
 # backtest
 # ----------------------------------------------------------------------
+def test_a_share_execution_constraints_fail_closed() -> None:
+    from types import SimpleNamespace
+
+    from backtest_core.backtest import _execution_block_reason
+
+    base = {
+        "open": 10.0,
+        "is_suspended": False,
+        "limit_up_price": 11.0,
+        "limit_down_price": 9.0,
+        "limit_rule_source": "exchange-feed",
+        "limit_rule_version": "provider-rule-v1",
+    }
+    known = SimpleNamespace(**base)
+    assert _execution_block_reason(known, "buy", date(2026, 1, 2), None) is None
+    assert _execution_block_reason(known, "sell", date(2026, 1, 2), date(2026, 1, 1)) is None
+
+    suspended = SimpleNamespace(**{**base, "is_suspended": True})
+    assert _execution_block_reason(suspended, "buy", date(2026, 1, 2), None) == "suspended"
+
+    unknown_suspension = SimpleNamespace(**{**base, "is_suspended": None})
+    assert _execution_block_reason(unknown_suspension, "buy", date(2026, 1, 2), None) == "suspension_status_unknown"
+
+    unknown_limits = SimpleNamespace(**{**base, "limit_up_price": None, "limit_down_price": None, "limit_rule_source": "unknown", "limit_rule_version": "unknown"})
+    assert _execution_block_reason(unknown_limits, "buy", date(2026, 1, 2), None) == "price_limit_rule_unknown"
+
+    at_limit_up = SimpleNamespace(**{**base, "open": 11.0})
+    assert _execution_block_reason(at_limit_up, "buy", date(2026, 1, 2), None) == "limit_up_unfillable"
+
+    at_limit_down = SimpleNamespace(**{**base, "open": 9.0})
+    assert _execution_block_reason(at_limit_down, "sell", date(2026, 1, 2), date(2026, 1, 1)) == "limit_down_unfillable"
+
+    same_day_sell = SimpleNamespace(**base)
+    assert _execution_block_reason(same_day_sell, "sell", date(2026, 1, 2), date(2026, 1, 2)) == "t_plus_1_not_sellable"
+
+
+def test_market_impact_uses_trailing_liquidity_and_caps_participation() -> None:
+    from backtest_core.backtest import _market_impact_rate
+
+    rate, reason = _market_impact_rate(100_000, 10_000_000, 5, 0.1)
+    assert reason is None
+    assert rate == pytest.approx(0.0005)
+
+    rate, reason = _market_impact_rate(2_000_000, 10_000_000, 5, 0.1)
+    assert rate is None
+    assert reason == "participation_limit_exceeded"
+
+    rate, reason = _market_impact_rate(10_000, 0, 5, 0.1)
+    assert rate is None
+    assert reason == "liquidity_history_unknown"
+
+
 def test_backtest_refuses_to_run_without_enough_history(uow: UnitOfWork) -> None:
     from backtest_core.backtest import BacktestService
 
@@ -200,6 +252,7 @@ def test_backtest_fills_buy_at_next_session_open_and_records_signal(uow: UnitOfW
         "name": "next-open-fill",
         "commission": 0,
         "slippage": 0,
+        "market_impact_bps": 0,
         "position_limit": 0.3,
     })
     trades = BacktestService(uow, min_bars=21).trades(job.id)
