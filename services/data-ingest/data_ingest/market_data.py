@@ -531,7 +531,7 @@ class AkshareMarketDataAdapter:
                         "close": close_price,
                         "volume": volume,
                         "amount": round(close_price * volume, 2),
-                        "is_suspended": False,
+                        "is_suspended": None,
                         "limit_up_price": None,
                         "limit_down_price": None,
                         "limit_rule_source": "unknown",
