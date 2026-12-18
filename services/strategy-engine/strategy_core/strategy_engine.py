@@ -250,6 +250,11 @@ class HeuristicStrategy(StrategyBase):
             "breakout_pct": round(float(features["breakout_pct"]), 4),
             "trend_strength": round(float(features["trend_strength"]), 4),
             "price_vs_ma20_pct": round(float(features["price_vs_ma20_pct"]), 4),
+            "momentum_5d": round(float(features["momentum_5d"]), 4),
+            "pullback_ma10_distance_pct": round(
+                abs(float(features["price"]) - float(features["ma10"]))
+                / max(float(features["ma10"]), 1e-6) * 100.0, 4
+            ),
             "macd_hist": round(float(features["macd_hist"]), 6),
         }
         return StrategySignalResult(
