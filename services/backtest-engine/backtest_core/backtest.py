@@ -289,7 +289,7 @@ class BacktestService:
             code_commit_sha=settings.build_commit_sha,
             strategy_version=(
                 STRATEGY_VERSION if strategy_key == "legacy_ma5_ma20_momentum"
-                else f"{STRATEGY_VERSION}:{strategy_key}:v1"
+                else f"{STRATEGY_VERSION}:{strategy_key}:{getattr(self.entry_signal_provider, 'version', 'unversioned')}"
             ),
             cost_model_version=COST_MODEL_VERSION,
         )
