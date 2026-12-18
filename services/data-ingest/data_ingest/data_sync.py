@@ -143,9 +143,9 @@ class DataSyncService:
         def runner(_: SyncJob) -> dict[str, Any]:
             target_symbols = self._target_symbols(symbols)
             end = end_date or trading_day()
-            provider = settings.effective_market_data_provider
             total_rows = 0
             failed: list[str] = []
+            upstream_by_symbol: dict[str, str] = {}
 
             for symbol in target_symbols:
                 checkpoint = self.uow.sync_checkpoints.get_or_create("daily", symbol)
@@ -177,6 +177,10 @@ class DataSyncService:
                         detail=f"range={start.isoformat()}..{end.isoformat()}",
                     )
 
+                source_provider = self.adapter.upstream_usage.get(
+                    "daily", self.adapter.provider_name
+                )
+                upstream_by_symbol[symbol] = source_provider
                 rows = []
                 for row in fetched:
                     if not _validate_ohlc_row(row):
@@ -186,16 +190,20 @@ class DataSyncService:
                             detail=f"date={row['trade_date']}",
                         )
                         continue
-                    rows.append({**row, "source_provider": provider})
+                    rows.append({**row, "source_provider": source_provider})
 
                 total_rows += self.uow.daily_bars.upsert(rows)
                 checkpoint.checkpoint_value = end.isoformat()
                 self.uow.commit()
 
+            providers = sorted(set(upstream_by_symbol.values()))
             return {
                 "rows": total_rows,
                 "symbols": len(target_symbols),
                 "failed_symbols": failed,
+                "source_provider": providers[0] if len(providers) == 1 else ("mixed" if providers else self.adapter.provider_name),
+                "source_providers": providers,
+                "upstream_by_symbol": upstream_by_symbol,
             }
 
         params = {"symbols": symbols, "start_date": start_date, "end_date": end_date}
@@ -210,8 +218,8 @@ class DataSyncService:
         def runner(_: SyncJob) -> dict[str, Any]:
             target_symbols = self._target_symbols(symbols)
             end = end_time or utcnow().replace(second=0, microsecond=0)
-            provider = settings.effective_market_data_provider
             total_rows = 0
+            upstream_by_symbol: dict[str, str] = {}
             for symbol in target_symbols:
                 checkpoint = self.uow.sync_checkpoints.get_or_create("minute", symbol)
                 default_start = end - timedelta(minutes=30)
@@ -223,14 +231,25 @@ class DataSyncService:
                 start = start_time or from_checkpoint
                 if start > end:
                     continue
-                rows = [
-                    {**row, "source_provider": provider}
-                    for row in self.adapter.fetch_minute_bars(symbol=symbol, start_time=start, end_time=end)
-                ]
+                fetched = self.adapter.fetch_minute_bars(
+                    symbol=symbol, start_time=start, end_time=end
+                )
+                source_provider = self.adapter.upstream_usage.get(
+                    "minute", self.adapter.provider_name
+                )
+                upstream_by_symbol[symbol] = source_provider
+                rows = [{**row, "source_provider": source_provider} for row in fetched]
                 total_rows += self.uow.minute_bars.upsert(rows)
                 checkpoint.checkpoint_value = end.isoformat()
                 self.uow.commit()
-            return {"rows": total_rows, "symbols": len(target_symbols)}
+            providers = sorted(set(upstream_by_symbol.values()))
+            return {
+                "rows": total_rows,
+                "symbols": len(target_symbols),
+                "source_provider": providers[0] if len(providers) == 1 else ("mixed" if providers else self.adapter.provider_name),
+                "source_providers": providers,
+                "upstream_by_symbol": upstream_by_symbol,
+            }
 
         params = {"symbols": symbols, "start_time": start_time, "end_time": end_time}
         return self._run_job("minute", params, runner)
@@ -243,14 +262,17 @@ class DataSyncService:
         what the research pipeline needs to pick its universe by liquidity.
         """
         def runner(_: SyncJob) -> dict[str, Any]:
-            provider = settings.effective_market_data_provider
             if all_market and not symbols:
                 target_symbols: list[str] = []
             else:
                 target_symbols = self._target_symbols(symbols)
+            fetched = self.adapter.fetch_realtime_quotes(target_symbols)
+            source_provider = self.adapter.upstream_usage.get(
+                "realtime", self.adapter.provider_name
+            )
             rows = [
-                {**row, "source_provider": provider}
-                for row in self.adapter.fetch_realtime_quotes(target_symbols)
+                {**row, "source_provider": source_provider}
+                for row in fetched
             ]
             written = self.uow.realtime_quotes.upsert(rows)
             checkpoint = self.uow.sync_checkpoints.get_or_create("realtime", "all")
@@ -260,6 +282,8 @@ class DataSyncService:
                 "rows": written,
                 "symbols": len(target_symbols),
                 "scope": "market" if all_market and not symbols else "symbols",
+                "source_provider": source_provider,
+                "source_providers": [source_provider] if written else [],
             }
 
         return self._run_job("realtime", {"symbols": symbols, "all_market": all_market}, runner)
