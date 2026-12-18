@@ -24,6 +24,7 @@ from stock_db.models import RecommendationResult, RecommendationRun, Recommendat
 from stock_db.repositories.unit_of_work import UnitOfWork
 from stock_logger.audit import write_audit
 from recommendation_core.llm_explainer import get_llm_explainer
+from strategy_core.promotion import has_promoted_hit
 from strategy_core.strategy_engine import StrategyRegistry
 from recommendation_core.data_quality import average_daily_range_pct, daily_history_quality_issue, quote_quality_issue
 
@@ -277,9 +278,11 @@ class RecommendationService:
             candidate = unique[symbol]
             signals = grouped_signals.get(symbol, [])
             hit_signals = [signal for signal in signals if signal.hit]
+            promoted_keys = set(enabled_keys)
+            hit_keys = {signal.strategy_key for signal in hit_signals}
             # Candidates without a hit from a promoted strategy are not ranked
             # or assigned a recommendation score; they remain outside the list.
-            if not hit_signals:
+            if not has_promoted_hit(hit_keys, promoted_keys):
                 continue
 
             signal_risks: list[str] = []
