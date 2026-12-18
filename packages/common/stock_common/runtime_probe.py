@@ -106,7 +106,7 @@ almost every report.
         parts.append("当前进程确实运行在虚拟环境中；问题是该环境中的依赖导入失败。")
 
     parts.append(
-        f"请使用当前解释器安装项目依赖：{executable} -m pip install -r apps/api/requirements.txt，"
+        f"请使用当前解释器安装 AkShare：{executable} -m pip install akshare==1.20.78，"
         "然后重新启动 API。"
     )
     return "".join(parts)
