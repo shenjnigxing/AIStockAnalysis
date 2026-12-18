@@ -172,3 +172,21 @@ Windows 启动时使用 infra/scripts/start_api.ps1，避免 reload 子进程使
 7. 更新本文件与 limitations/current_gaps.md。
 
 不要为了“尽量返回一份结果”而把失败来源伪装成成功来源。
+
+## 12. Point-in-time 市场状态快照（迁移版本 16）
+
+表：`market_state_snapshots`，每个交易日最多一条不可变市场状态证据：
+- `trade_date`：市场状态对应的交易日；
+- `market_state`：bullish / neutral / weak / panic；
+- `benchmark_symbol`、`index_return_pct`：基准指数身份和当日涨跌幅；
+- `advances`、`declines`、`unchanged`：市场上涨、下跌、平盘家数；
+- `total_amount`：市场成交额，人民币元；
+- `volatility_pct`：来源明确的市场波动率指标；
+- `source_as_of_at`：底层证据截至时间；
+- `published_at`：该快照实际可获得的发布时间；
+- `source_provider`、`upstream_provider`、`evidence_sha256`：来源和证据摘要；
+- `ingested_at`：本系统入库时间。
+
+Repository 仅追加；相同交易日、相同证据重复写入幂等，冲突数据拒绝覆盖。时间戳沿用数据库 naive UTC 约定。市场状态覆盖服务要求快照发布时间和底层证据时间均不晚于指定决策截止时间；缺失或晚发布的日期会阻断读取。
+
+当前已完成 ORM、迁移、Repository、UnitOfWork 和 PIT 覆盖服务。**尚未接入真实市场宽度/指数/成交额/波动率数据源，也尚未实现市场状态标签计算规则和 Walk-forward 逐日消费**。表中字段目前是数据契约，不代表已有真实历史数据。不得手工补造快照，也不得将静态请求参数当作历史市场状态。
