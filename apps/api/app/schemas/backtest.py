@@ -11,6 +11,7 @@ class BacktestRunRequest(BaseModel):
     symbol: str = Field(default="000001", max_length=16)
     strategy_key: str | None = Field(default=None, min_length=1, max_length=64)
     market_state: str = Field(default="neutral", pattern="^(bullish|neutral|weak|panic)$")
+    strategy_params: dict = Field(default_factory=dict)
     start_date: str | None = None
     end_date: str | None = None
     initial_cash: float = Field(default=1_000_000, gt=0)
