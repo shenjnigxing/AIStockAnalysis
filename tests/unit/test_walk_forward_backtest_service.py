@@ -41,3 +41,11 @@ def test_walk_forward_promotion_fails_on_excessive_drawdown():
     assert not WalkForwardBacktestService._promotion_check(
         [_metrics(), _metrics(), _metrics()], holdout
     )
+
+
+def test_walk_forward_promotion_rejects_invalid_negative_drawdown():
+    holdout = _metrics()
+    holdout["max_drawdown"] = -0.1
+    assert not WalkForwardBacktestService._promotion_check(
+        [_metrics(), _metrics(), _metrics()], holdout
+    )
