@@ -290,7 +290,7 @@ def test_upstream_priority_is_configured_per_market_data_kind() -> None:
     assert [item.name for item in UPSTREAMS] == ["eastmoney", "sina", "tencent"]
     assert UPSTREAM_PRIORITY["realtime"] == ("eastmoney", "sina")
     assert UPSTREAM_PRIORITY["daily"] == ("sina", "tencent", "eastmoney")
-    assert UPSTREAM_PRIORITY["minute"] == ("sina", "eastmoney")
+    assert UPSTREAM_PRIORITY["minute"] == ("eastmoney", "sina")
 
 
 def test_adjusted_daily_bars_request_qfq_from_the_upstream(
