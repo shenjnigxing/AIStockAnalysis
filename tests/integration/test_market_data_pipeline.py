@@ -114,7 +114,8 @@ def test_sync_routes_persist_actual_fallback_source_provider(api_client) -> None
     assert daily_response.status_code == 200
     daily_job = daily_response.json()
     assert daily_job["status"] == "completed"
-    assert daily_job["result"]["source_provider"] == "sina"
+    assert daily_job["result"]["source_provider"] == "akshare"
+    assert daily_job["result"]["upstream_provider"] == "sina"
     assert daily_job["result"]["upstream_by_symbol"] == {"600519": "sina"}
 
     realtime_response = client.post(
@@ -123,7 +124,8 @@ def test_sync_routes_persist_actual_fallback_source_provider(api_client) -> None
     )
     assert realtime_response.status_code == 200
     realtime_job = realtime_response.json()
-    assert realtime_job["result"]["source_provider"] == "sina"
+    assert realtime_job["result"]["source_provider"] == "akshare"
+    assert realtime_job["result"]["upstream_provider"] == "sina"
 
     minute_response = client.post(
         "/api/data/sync/minute",
@@ -135,17 +137,22 @@ def test_sync_routes_persist_actual_fallback_source_provider(api_client) -> None
     )
     assert minute_response.status_code == 200
     minute_job = minute_response.json()
-    assert minute_job["result"]["source_provider"] == "sina"
-    assert minute_job["result"]["upstream_by_symbol"] == {"600519": "sina"}
+    assert minute_job["result"]["source_provider"] == "akshare"
+    assert minute_job["result"]["upstream_provider"] == "sina"
+    assert minute_job["result"]["upstream_provider"] == "sina"
+    assert daily_job["result"]["upstream_by_symbol"] == {"600519": "sina"}
 
     with session_factory() as session:
         daily = session.scalar(select(DailyBar).where(DailyBar.symbol == "600519"))
         quote = session.scalar(select(RealtimeQuote).where(RealtimeQuote.symbol == "600519"))
         minute = session.scalar(select(MinuteBar).where(MinuteBar.symbol == "600519"))
 
-        assert daily is not None and daily.source_provider == "sina"
-        assert quote is not None and quote.source_provider == "sina"
-        assert minute is not None and minute.source_provider == "sina"
+        assert daily is not None and daily.source_provider == "akshare"
+        assert daily.upstream_provider == "sina"
+        assert quote is not None and quote.source_provider == "akshare"
+        assert quote.upstream_provider == "sina"
+        assert minute is not None and minute.source_provider == "akshare"
+        assert minute.upstream_provider == "sina"
 
 
 
@@ -164,11 +171,12 @@ def test_daily_sync_reports_partial_when_one_symbol_fails(api_client) -> None:
     payload = response.json()
     assert payload["status"] == "partial"
     assert payload["result"]["failed_symbols"] == ["000001"]
-    assert payload["result"]["source_provider"] == "sina"
+    assert payload["result"]["source_provider"] == "akshare"
 
     with session_factory() as session:
         persisted = session.scalar(select(DailyBar).where(DailyBar.symbol == "600519"))
         missing = session.scalar(select(DailyBar).where(DailyBar.symbol == "000001"))
         assert persisted is not None
-        assert persisted.source_provider == "sina"
+        assert persisted.source_provider == "akshare"
+        assert persisted.upstream_provider == "sina"
         assert missing is None
