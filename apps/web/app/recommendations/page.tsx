@@ -51,7 +51,7 @@ export default async function RecommendationsPage() {
       <section className="recommendationProfiles">
         <div className="recommendationTableHeading">
           <div><h2>多方案策略推荐</h2><p>同一批真实候选股票，按不同投资周期与策略偏好独立评分</p></div>
-          <span>{profilesRes.data.candidate_count} 只候选 · {profilesRes.data.market_state} 市场状态</span>
+          <span>{profilesRes.data.candidate_count} 只通过校验 · {profilesRes.data.excluded_data_quality_count ?? 0} 只因行情质量剔除 · {profilesRes.data.market_state} 市场状态</span>
         </div>
         <div className="recommendationProfileGrid">
           {profilesRes.data.profiles.map((profile) => (
