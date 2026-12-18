@@ -291,3 +291,27 @@ def test_upstream_priority_is_configured_per_market_data_kind() -> None:
     assert UPSTREAM_PRIORITY["realtime"] == ("eastmoney", "sina")
     assert UPSTREAM_PRIORITY["daily"] == ("sina", "tencent", "eastmoney")
     assert UPSTREAM_PRIORITY["minute"] == ("sina", "eastmoney")
+
+
+def test_adjusted_daily_bars_request_qfq_from_the_upstream(
+    monkeypatch: pytest.MonkeyPatch, real_provider: None
+) -> None:
+    calls: list[tuple[str, str]] = []
+
+    def eastmoney(symbol: str, period: str, start_date: str, end_date: str, adjust: str) -> pd.DataFrame:
+        calls.append((symbol, adjust))
+        return _em_daily_frame()
+
+    adapter = _adapter(monkeypatch, _fake_akshare(stock_zh_a_hist_em=eastmoney))
+    rows = adapter.fetch_daily_bars_adjusted("600519", date(2024, 1, 1), date(2024, 1, 5), "qfq")
+    assert len(rows) == 2
+    assert calls == [("600519", "qfq")]
+    assert adapter.upstream_usage["daily_qfq"] == "stock_zh_a_hist_em"
+
+
+def test_adjusted_daily_bars_reject_unsupported_adjustment(
+    monkeypatch: pytest.MonkeyPatch, real_provider: None
+) -> None:
+    adapter = _adapter(monkeypatch, _fake_akshare())
+    with pytest.raises(ValueError, match="qfq or hfq"):
+        adapter.fetch_daily_bars_adjusted("600519", date(2024, 1, 1), date(2024, 1, 5), "raw")
