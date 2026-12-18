@@ -156,6 +156,14 @@ MIGRATIONS: tuple[Migration, ...] = (
             "ALTER TABLE realtime_quotes ADD COLUMN upstream_provider VARCHAR(32) NOT NULL DEFAULT 'unknown'",
         ),
     ),
+    Migration(
+        10,
+        "add_backtest_trade_signal_provenance",
+        (
+            "ALTER TABLE backtest_trades ADD COLUMN signal_date DATE",
+            "ALTER TABLE backtest_trades ADD COLUMN signal_price FLOAT",
+        ),
+    ),
 )
 
 LATEST_VERSION = max(item.version for item in MIGRATIONS)
