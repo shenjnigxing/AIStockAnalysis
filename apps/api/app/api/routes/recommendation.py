@@ -13,9 +13,10 @@ from stock_db.repositories.unit_of_work import UnitOfWork
 router = APIRouter()
 
 
-def _serialize(row) -> dict:
+def _serialize(row, stock_names: dict[str, str] | None = None) -> dict:
     return {
         "symbol": row.symbol,
+        "name": (stock_names or {}).get(row.symbol, ""),
         "final_rank": row.final_rank,
         "recommendation_level": row.recommendation_level,
         "total_score": row.total_score,
@@ -50,13 +51,17 @@ def run_recommendation(payload: RecommendationRunRequest, uow: UnitOfWork = Depe
 
 @router.get("/latest")
 def recommendation_latest(uow: UnitOfWork = Depends(get_uow)) -> dict:
-    items = [_serialize(row) for row in container.recommendation(uow).latest()]
+    rows = container.recommendation(uow).latest()
+    stock_names = uow.stock_master.names_by_symbols([row.symbol for row in rows])
+    items = [_serialize(row, stock_names) for row in rows]
     return {"items": items, "count": len(items)}
 
 
 @router.get("/top")
 def recommendation_top(limit: int = 20, uow: UnitOfWork = Depends(get_uow)) -> dict:
-    items = [_serialize(row) for row in container.recommendation(uow).latest()[:limit]]
+    rows = container.recommendation(uow).latest()[:limit]
+    stock_names = uow.stock_master.names_by_symbols([row.symbol for row in rows])
+    items = [_serialize(row, stock_names) for row in rows]
     return {"items": items, "count": len(items)}
 
 
@@ -89,4 +94,5 @@ def recommendation_symbol(symbol: str, uow: UnitOfWork = Depends(get_uow)) -> di
     row = uow.recommendations.for_run_and_symbol(run.id, symbol)
     if row is None:
         raise HTTPException(status_code=404, detail="symbol not found")
-    return _serialize(row)
+    stock_names = uow.stock_master.names_by_symbols([row.symbol])
+    return _serialize(row, stock_names)
