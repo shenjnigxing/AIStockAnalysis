@@ -7,6 +7,8 @@ upstream provenance survives the service and persistence layers.
 from __future__ import annotations
 
 from datetime import date, datetime
+import json
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -18,6 +20,7 @@ from sqlalchemy.pool import StaticPool
 from app.api.deps import get_uow
 from app.api.routes.data import router as data_router
 from data_ingest.data_sync import DataSyncService
+from research_core.pipeline import ResearchPipelineService
 from stock_db.base import Base
 from stock_db.models import DailyBar, MinuteBar, RealtimeQuote
 from stock_db.repositories.unit_of_work import UnitOfWork
@@ -179,3 +182,30 @@ def test_daily_sync_reports_partial_when_one_symbol_fails(api_client) -> None:
         assert persisted.source_provider == "akshare"
         assert persisted.upstream_provider == "sina"
         assert missing is None
+
+
+
+def test_research_pipeline_accepts_partial_daily_sync(api_client, monkeypatch) -> None:
+    _, session_factory = api_client
+    with session_factory() as session:
+        service = ResearchPipelineService(UnitOfWork.for_session(session))
+        service.universe = ["600519"]
+        service.sync.sync_daily = lambda **_: SimpleNamespace(
+            id=77,
+            status="partial",
+            error_message="",
+            result_json=json.dumps({
+                "rows": 33,
+                "symbols": 2,
+                "failed_symbols": ["000001"],
+                "upstream_provider": "sina",
+                "upstream_providers": ["sina"],
+            }),
+        )
+
+        detail, metrics = service._sync_daily()
+
+        assert "1 只失败" in detail
+        assert metrics["rows"] == 33
+        assert metrics["failed_symbols"] == ["000001"]
+        assert metrics["upstream"] == "sina"
