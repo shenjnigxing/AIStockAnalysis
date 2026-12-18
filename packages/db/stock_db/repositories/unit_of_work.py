@@ -32,6 +32,7 @@ from stock_db.repositories.recommendation import (
     RecommendationSnapshotRepository,
 )
 from stock_db.repositories.pipeline import ResearchPipelineRunRepository
+from stock_db.repositories.pit_universe import SecurityPITSnapshotRepository
 from stock_db.repositories.replay import ReplayCommentRepository, ReplayRecordRepository
 from stock_db.repositories.risk import (
     KillSwitchRepository,
@@ -79,6 +80,7 @@ class UnitOfWork:
         self.session = session
 
         self.stock_master = StockMasterRepository(session)
+        self.security_pit_snapshots = SecurityPITSnapshotRepository(session)
         self.trading_calendar = TradingCalendarRepository(session)
         self.event_feed = EventFeedRepository(session)
         self.daily_bars = DailyBarRepository(session)
