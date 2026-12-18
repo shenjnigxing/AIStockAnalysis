@@ -68,7 +68,7 @@ HeuristicStrategy._market_fit_factor() 按 category 和 market_state 乘以适�
 
 StrategyService.ensure_definitions() 首次使用时将内置 STRATEGY_SPECS 实例化到 strategy_definitions，默认 enabled=True、validation_status=disabled、version=1.0.0。`enabled` 只是人工开关，不代表策略已经通过验证。
 
-支持 list_definitions、get_definition、toggle、set_validation_status、update_params、param_history、evaluate 和 evaluate_batch。`set_validation_status(..., status="passed", report=...)` 仅接受至少3折、每折训练样本≥252根/测试样本≥63根、最终 holdout≥126根；训练/测试窗口按 expanding-window 顺序扩展且互不重叠，最终 holdout 位于全部样本外测试窗口之后并未参与调参；每折/最终参数搜索次数之和与总次数一致；每折与 holdout 指标及成本假设齐全且数值有效（胜率0–1、换手/盈亏比/成本非负），并且 `promotion_eligible=true` 的报告。
+支持 list_definitions、get_definition、toggle、set_validation_status、update_params、param_history、evaluate 和 evaluate_batch。`set_validation_status(..., status="passed", report=...)` 仅接受至少3折、每折训练样本≥252根/测试样本≥63根、最终 holdout≥126根；训练/测试窗口按 expanding-window 顺序扩展且互不重叠，最终 holdout 位于全部样本外测试窗口之后并未参与调参；每折/最终参数搜索次数之和与总次数一致；每折与 holdout 指标及成本假设齐全且数值有效（胜率0–1、换手/盈亏比/成本非负），每个样本外评估必须 `execution_constraints_verified=true`，报告必须绑定源快照 SHA-256、代码提交 SHA、策略版本和成本模型版本，并且 `promotion_eligible=true`。
 
 **重要实现边界：当前 update_params() 会保存 default_params、version 和 StrategyParamVersion 历史，但 StrategyRegistry.evaluate() 的启发式公式并未读取这些 params_json。** 因此“参数版本可保存”不等于“参数已经动态控制打分”。不要承诺任意参数调整都实时改变策略行为；真正接入参数驱动前，需给 StrategyBase/evaluator 定义明确参数协议并增加端到端测试。
 
@@ -90,7 +90,7 @@ StrategyService.ensure_definitions() 首次使用时将内置 STRATEGY_SPECS 实
 
 - Walk-forward 验证报告必须使用 expanding-window + sealed final holdout，至少 3 折；holdout 不得参与参数选择。
 - 样本外折和最终 holdout 均需提供年化、夏普、最大回撤、Calmar、换手、胜率、盈亏比、基准收益和完整成本假设；还要校验训练/测试日期窗口、最小样本量、holdout 时间隔离和参数试验次数可追溯。
-- 参数搜索试验次数必须记录且各折/最终参数选择次数之和必须等于总次数；缺失字段、时间窗口重叠、holdout 泄漏、负成本或 `promotion_eligible` 不为 true 时，策略不能设为 passed。
+- 参数搜索试验次数必须记录且各折/最终参数选择次数之和必须等于总次数；缺失字段、时间窗口重叠、holdout 泄漏、负成本、执行限制未核验、来源版本缺失或 `promotion_eligible` 不为 true 时，策略不能设为 passed。
 - 当前已完成报告结构校验、状态持久化和推荐准入过滤；Walk-forward 执行结果自动写入策略注册表的端到端编排尚未接通。报告结构校验不等于证明指标真实性；在可信验证流水线接通前，不应调用内部状态更新方法晋级策略，默认策略全部保持 disabled。
 
 ## 9. 新增策略检查清单
