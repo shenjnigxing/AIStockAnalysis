@@ -161,3 +161,17 @@ def test_validation_report_rejects_invalid_metric_ranges_and_negative_costs():
     report = _valid_report()
     report["final_holdout"]["metrics"]["cost_assumptions"]["slippage"] = -0.001
     assert "不能为负数" in validation_report_issue(report)
+
+
+def test_validation_report_rejects_insufficient_train_test_or_holdout_samples():
+    report = _valid_report()
+    report["folds"][0]["train_bars"] = 100
+    assert "训练样本不足252根" in validation_report_issue(report)
+
+    report = _valid_report()
+    report["folds"][0]["test_bars"] = 20
+    assert "样本外测试不足63根" in validation_report_issue(report)
+
+    report = _valid_report()
+    report["final_holdout"]["bars"] = 100
+    assert "holdout 样本不足126根" in validation_report_issue(report)
