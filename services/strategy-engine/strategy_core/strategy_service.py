@@ -11,6 +11,7 @@ from stock_common.clock import utcnow
 from stock_common.json_utils import dumps_json, loads_json
 from stock_db.models import StrategyDefinition, StrategyParamVersion, StrategyRun, StrategySignal
 from stock_db.repositories.unit_of_work import UnitOfWork
+from stock_logger.audit import write_audit
 from strategy_core.promotion import validation_report_issue
 from strategy_core.strategy_engine import StrategyRegistry
 
@@ -81,6 +82,15 @@ class StrategyService:
             return None
         row.validation_status = status
         row.validation_report_json = dumps_json(evidence)
+        write_audit(
+            self.uow.audit_logs,
+            action="strategy.validation_status",
+            detail=(
+                f"strategy_key={strategy_key}; status={status}; "
+                f"validation_method={evidence.get('validation_method', 'unknown')}; "
+                f"promotion_eligible={evidence.get('promotion_eligible', False)}"
+            ),
+        )
         self.uow.commit()
         self.uow.refresh(row)
         return row
