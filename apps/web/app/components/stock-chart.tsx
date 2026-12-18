@@ -15,17 +15,20 @@ function movingAverage(values: number[], windowSize: number): Array<number | nul
   return values.map((_, i) => i + 1 < windowSize ? null : values.slice(i + 1 - windowSize, i + 1).reduce((a, b) => a + b, 0) / windowSize);
 }
 function aggregateMonthly(bars: Bar[]): Bar[] {
-  const groups = new Map<string, Bar[]>();
+  const groups: Record<string, Bar[]> = {};
   bars.forEach((bar) => {
     const key = bar.time.slice(0, 7);
-    groups.set(key, [...(groups.get(key) || []), bar]);
+    groups[key] = [...(groups[key] || []), bar];
   });
-  return [...groups.entries()].map(([key, items]) => ({
-    time: key, open: items[0].open, high: Math.max(...items.map(x => x.high)),
-    low: Math.min(...items.map(x => x.low)), close: items[items.length - 1].close,
-    volume: items.reduce((sum, x) => sum + x.volume, 0),
-    amount: items.reduce((sum, x) => sum + x.amount, 0)
-  }));
+  return Object.keys(groups).sort().map((key) => {
+    const items = groups[key];
+    return {
+      time: key, open: items[0].open, high: Math.max(...items.map(x => x.high)),
+      low: Math.min(...items.map(x => x.low)), close: items[items.length - 1].close,
+      volume: items.reduce((sum, x) => sum + x.volume, 0),
+      amount: items.reduce((sum, x) => sum + x.amount, 0)
+    };
+  });
 }
 function rsi(values: number[], period = 14): number | null {
   if (values.length <= period) return null;
