@@ -59,7 +59,12 @@ def validation_report_issue(report: Mapping[str, Any]) -> str | None:
         if issue:
             return issue
     holdout = report.get("final_holdout")
-    if not isinstance(holdout, Mapping) or not isinstance(holdout.get("bars"), int) or holdout["bars"] <= 0:
+    if (
+        not isinstance(holdout, Mapping)
+        or isinstance(holdout.get("bars"), bool)
+        or not isinstance(holdout.get("bars"), int)
+        or holdout["bars"] <= 0
+    ):
         return "最终 holdout 样本缺失"
     return _metrics_issue(holdout.get("metrics"), "最终 holdout 样本外")
 
