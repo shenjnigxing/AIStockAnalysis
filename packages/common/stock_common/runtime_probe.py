@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import os
 import sys
-from importlib.util import find_spec
+from importlib import import_module
 
 __all__ = [
     "dependency_available",
@@ -36,8 +36,9 @@ def is_virtualenv() -> bool:
 def dependency_available(package: str) -> bool:
     """True when the package can be imported by the running interpreter."""
     try:
-        return find_spec(package) is not None
-    except (ImportError, ValueError):
+        import_module(package)
+        return True
+    except Exception:
         return False
 
 
@@ -97,18 +98,15 @@ almost every report.
     base = getattr(sys, "_base_executable", "") or ""
     parts = [f"当前运行解释器：{executable}（{package} 不可导入）。"]
 
-    if base and os.path.normcase(base) != os.path.normcase(executable):
+    if not is_virtualenv():
         parts.append(
-            "检测到当前进程由基础解释器 "
-            f"{base} 拉起，说明它不在虚拟环境中——这正是 Windows 下 "
-            "uvicorn --reload 通过 sys._base_executable 重启子进程造成的。"
+            f"当前进程不在虚拟环境中运行（base interpreter：{base or 'unknown'}）。"
         )
-    elif not is_virtualenv():
-        parts.append("当前进程不在任何虚拟环境中运行。")
+    else:
+        parts.append("当前进程确实运行在虚拟环境中；问题是该环境中的依赖导入失败。")
 
     parts.append(
-        "请使用仓库自带脚本启动服务："
-        "infra/scripts/start_api.ps1（它会自动选择仓库内的虚拟环境并做依赖自检），"
-        "或直接执行 apps/api/.venv311/Scripts/python.exe -m uvicorn app.main:app --port 8000（不要加 --reload）。"
+        f"请使用当前解释器安装项目依赖：{executable} -m pip install -r apps/api/requirements.txt，"
+        "然后重新启动 API。"
     )
     return "".join(parts)
