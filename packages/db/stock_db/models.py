@@ -79,6 +79,12 @@ class DailyBar(Base):
     adjustment_basis: Mapped[str] = mapped_column(String(16), default="unknown", server_default="unknown", nullable=False)
     # Local ingestion time; null on legacy rows whose fetch time was not recorded.
     ingested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Nullable means the upstream did not provide enough evidence to verify execution constraints.
+    is_suspended: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    limit_up_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    limit_down_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    limit_rule_source: Mapped[str] = mapped_column(String(32), default="unknown", server_default="unknown", nullable=False)
+    limit_rule_version: Mapped[str] = mapped_column(String(32), default="unknown", server_default="unknown", nullable=False)
 
 
 class MinuteBar(Base):
