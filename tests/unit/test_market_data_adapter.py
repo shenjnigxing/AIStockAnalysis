@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import sys
 import types
-from datetime import date
+from datetime import date, datetime
 
 import pandas as pd
 import pytest
@@ -231,5 +231,59 @@ def test_realtime_quotes_fail_when_the_symbol_is_missing(
         adapter.fetch_realtime_quotes(["000001"])
 
 
+def test_sina_minute_bars_are_normalised_and_range_filtered(
+    monkeypatch: pytest.MonkeyPatch, real_provider: None
+) -> None:
+    frame = pd.DataFrame(
+        [
+            {"day": "2026-12-18 09:30:00", "open": 10.0, "high": 10.5, "low": 9.8, "close": 10.2, "volume": 100.0, "amount": 1020.0},
+            {"day": "2026-12-18 09:31:00", "open": 10.2, "high": 10.6, "low": 10.1, "close": 10.4, "volume": 120.0, "amount": 1248.0},
+            {"day": "2026-12-18 09:32:00", "open": 10.4, "high": 10.7, "low": 10.3, "close": 10.5, "volume": 130.0, "amount": 1365.0},
+        ]
+    )
+    calls: list[tuple[str, str, str]] = []
+
+    def sina(symbol: str, period: str, adjust: str) -> pd.DataFrame:
+        calls.append((symbol, period, adjust))
+        return frame
+
+    adapter = _adapter(monkeypatch, _fake_akshare(stock_zh_a_hist_min_sina=sina))
+    rows = adapter.fetch_minute_bars(
+        "600519",
+        datetime(2026, 12, 18, 9, 31),
+        datetime(2026, 12, 18, 9, 32),
+    )
+    assert calls == [("sh600519", "1", "")]
+    assert len(rows) == 2
+    assert rows[0]["bar_time"] == datetime(2026, 12, 18, 9, 31)
+    assert rows[0]["close"] == 10.4
+    assert rows[1]["amount"] == 1365.0
+    assert adapter.upstream_usage["minute"] == "sina"
+
+
+def test_sina_minute_data_outside_requested_range_falls_back_to_eastmoney(
+    monkeypatch: pytest.MonkeyPatch, real_provider: None
+) -> None:
+    sina_frame = pd.DataFrame(
+        [{"day": "2026-12-17 09:30:00", "open": 10.0, "high": 10.5, "low": 9.8, "close": 10.2, "volume": 100.0, "amount": 1020.0}]
+    )
+    eastmoney_frame = pd.DataFrame(
+        [{"时间": "2026-12-18 09:30:00", "开盘": 11.0, "最高": 11.5, "最低": 10.8, "收盘": 11.2, "成交量": 200.0, "成交额": 2240.0}]
+    )
+    module = _fake_akshare(
+        stock_zh_a_hist_min_sina=lambda **_: sina_frame,
+        stock_zh_a_hist_min_em=lambda **_: eastmoney_frame,
+    )
+    adapter = _adapter(monkeypatch, module)
+    rows = adapter.fetch_minute_bars(
+        "600519",
+        datetime(2026, 12, 18, 9, 30),
+        datetime(2026, 12, 18, 9, 30),
+    )
+    assert len(rows) == 1
+    assert rows[0]["close"] == 11.2
+    assert adapter.upstream_usage["minute"] == "eastmoney"
+
+
 def test_the_upstream_order_is_stable() -> None:
-    assert [item.name for item in UPSTREAMS] == ["eastmoney", "sina", "tencent"]
+    assert [item.name for item in UPSTREAMS] == ["sina", "tencent", "eastmoney"]
