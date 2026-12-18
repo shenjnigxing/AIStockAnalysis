@@ -1,0 +1,146 @@
+"""API-to-database integration tests for market data synchronization.
+
+These tests exercise the same FastAPI routes used by the web app, while
+replacing only the external AkShare boundary. They verify that fallback
+upstream provenance survives the service and persistence layers.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.api.deps import get_uow
+from app.api.routes.data import router as data_router
+from data_ingest.data_sync import DataSyncService
+from stock_db.base import Base
+from stock_db.models import DailyBar, MinuteBar, RealtimeQuote
+from stock_db.repositories.unit_of_work import UnitOfWork
+
+
+class FakeFallbackAdapter:
+    provider_name = "akshare"
+    upstream_usage = {
+        "daily": "sina",
+        "realtime": "sina",
+        "minute": "sina",
+    }
+
+    def fetch_daily_bars(self, symbol: str, start_date: date, end_date: date):
+        return [{
+            "symbol": symbol,
+            "trade_date": date(2026, 12, 17),
+            "open": 100.0,
+            "high": 105.0,
+            "low": 99.0,
+            "close": 103.0,
+            "volume": 1000.0,
+            "amount": 103000.0,
+        }]
+
+    def fetch_realtime_quotes(self, symbols: list[str]):
+        return [{
+            "symbol": symbol,
+            "quote_time": datetime(2026, 12, 18, 2, 20, 0),
+            "price": 103.5,
+            "change_pct": 0.5,
+            "volume": 1200.0,
+            "amount": 124200.0,
+        } for symbol in symbols]
+
+    def fetch_minute_bars(self, symbol: str, start_time: datetime, end_time: datetime):
+        return [{
+            "symbol": symbol,
+            "bar_time": datetime(2026, 12, 18, 2, 20, 0),
+            "open": 103.0,
+            "high": 104.0,
+            "low": 102.5,
+            "close": 103.5,
+            "volume": 100.0,
+            "amount": 10350.0,
+        }]
+
+
+@pytest.fixture()
+def api_client(monkeypatch: pytest.MonkeyPatch):
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    session_factory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
+    def override_uow():
+        session = session_factory()
+        try:
+            yield UnitOfWork.for_session(session)
+        finally:
+            session.close()
+
+    monkeypatch.setattr(
+        DataSyncService,
+        "_build_adapter",
+        staticmethod(lambda: FakeFallbackAdapter()),
+    )
+    app = FastAPI()
+    app.include_router(data_router, prefix="/api/data")
+    app.dependency_overrides[get_uow] = override_uow
+
+    with TestClient(app) as client:
+        yield client, session_factory
+
+    engine.dispose()
+
+
+def test_sync_routes_persist_actual_fallback_source_provider(api_client) -> None:
+    client, session_factory = api_client
+
+    daily_response = client.post(
+        "/api/data/sync/daily",
+        json={
+            "symbols": ["600519"],
+            "start_date": "2026-12-17",
+            "end_date": "2026-12-17",
+        },
+    )
+    assert daily_response.status_code == 200
+    daily_job = daily_response.json()
+    assert daily_job["status"] == "completed"
+    assert daily_job["result"]["source_provider"] == "sina"
+    assert daily_job["result"]["upstream_by_symbol"] == {"600519": "sina"}
+
+    realtime_response = client.post(
+        "/api/data/sync/realtime",
+        json={"symbols": ["600519"]},
+    )
+    assert realtime_response.status_code == 200
+    realtime_job = realtime_response.json()
+    assert realtime_job["result"]["source_provider"] == "sina"
+
+    minute_response = client.post(
+        "/api/data/sync/minute",
+        json={
+            "symbols": ["600519"],
+            "start_time": "2026-12-18T02:20:00",
+            "end_time": "2026-12-18T02:20:00",
+        },
+    )
+    assert minute_response.status_code == 200
+    minute_job = minute_response.json()
+    assert minute_job["result"]["source_provider"] == "sina"
+    assert minute_job["result"]["upstream_by_symbol"] == {"600519": "sina"}
+
+    with session_factory() as session:
+        daily = session.scalar(select(DailyBar).where(DailyBar.symbol == "600519"))
+        quote = session.scalar(select(RealtimeQuote).where(RealtimeQuote.symbol == "600519"))
+        minute = session.scalar(select(MinuteBar).where(MinuteBar.symbol == "600519"))
+
+        assert daily is not None and daily.source_provider == "sina"
+        assert quote is not None and quote.source_provider == "sina"
+        assert minute is not None and minute.source_provider == "sina"
