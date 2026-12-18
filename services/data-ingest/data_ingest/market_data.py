@@ -125,6 +125,20 @@ def _to_float(value: Any) -> float:
     return number
 
 
+def _to_optional_bool(value: Any) -> bool | None:
+    """Parse explicit suspension flags; unknown values remain unknown."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in {"1", "true", "yes", "y", "是", "停牌", "已停牌"}:
+        return True
+    if text in {"0", "false", "no", "n", "否", "正常", "未停牌"}:
+        return False
+    return None
+
+
 def _to_date(value: Any) -> date | None:
     """Parse the date formats the upstreams use."""
     text = str(value).strip()
@@ -517,6 +531,11 @@ class AkshareMarketDataAdapter:
                         "close": close_price,
                         "volume": volume,
                         "amount": round(close_price * volume, 2),
+                        "is_suspended": False,
+                        "limit_up_price": None,
+                        "limit_down_price": None,
+                        "limit_rule_source": "unknown",
+                        "limit_rule_version": "unknown",
                     }
                 )
                 cursor += timedelta(days=1)
@@ -543,6 +562,10 @@ class AkshareMarketDataAdapter:
         close_col = self._column_or_raise(columns, DAILY_COLUMNS, "close", upstream)
         volume_col = self._column_or_raise(columns, DAILY_COLUMNS, "volume", upstream)
         amount_col = self._column_or_raise(columns, DAILY_COLUMNS, "amount", upstream)
+        limit_up_col = _find_column(columns, {"limit_up_price": ("涨停价", "limit_up_price", "upper_limit")}, "limit_up_price")
+        limit_down_col = _find_column(columns, {"limit_down_price": ("跌停价", "limit_down_price", "lower_limit")}, "limit_down_price")
+        suspension_col = _find_column(columns, {"is_suspended": ("是否停牌", "停牌状态", "is_suspended", "suspended")}, "is_suspended")
+        has_limit_rule = bool(limit_up_col and limit_down_col)
         rows: list[dict] = []
         for _, row in frame.iterrows():
             trade_date = _to_date(row[date_col])
@@ -558,6 +581,11 @@ class AkshareMarketDataAdapter:
                     "close": _to_float(row[close_col]),
                     "volume": _to_float(row[volume_col]),
                     "amount": _to_float(row[amount_col]),
+                    "is_suspended": _to_optional_bool(row[suspension_col]) if suspension_col else None,
+                    "limit_up_price": _to_float(row[limit_up_col]) if limit_up_col else None,
+                    "limit_down_price": _to_float(row[limit_down_col]) if limit_down_col else None,
+                    "limit_rule_source": upstream if has_limit_rule else "unknown",
+                    "limit_rule_version": "upstream_band_fields_v1" if has_limit_rule else "unknown",
                 }
             )
         return rows
