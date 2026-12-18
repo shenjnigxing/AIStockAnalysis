@@ -52,18 +52,20 @@ class SecurityPITSnapshotRepository:
         )
 
     def append(self, rows: list[dict]) -> int:
-        """Append new facts; identical duplicates are idempotent, conflicts fail."""
-        inserted = 0
+        """Append new facts atomically; identical duplicates are idempotent."""
+        pending: dict[tuple[str, date], dict] = {}
         for values in rows:
             symbol = str(values.get("symbol") or "").strip()
             trade_date = values.get("trade_date")
-            if not symbol or not isinstance(trade_date, date):
-                raise ValueError("PIT snapshot requires a symbol and trade_date")
+            if not symbol or type(trade_date) is not date:
+                raise ValueError("PIT snapshot requires a symbol and a date-only trade_date")
+            key = (symbol, trade_date)
             existing = self.by_symbol_date(symbol, trade_date)
-            if existing is not None:
+            prior = existing or pending.get(key)
+            if prior is not None:
                 conflicts = [
                     field for field in self._IMMUTABLE_FIELDS
-                    if getattr(existing, field) != values.get(field)
+                    if getattr(prior, field) != values.get(field)
                 ]
                 if conflicts:
                     raise ValueError(
@@ -71,6 +73,8 @@ class SecurityPITSnapshotRepository:
                         + ", ".join(conflicts)
                     )
                 continue
+            pending[key] = values
+
+        for values in pending.values():
             self.session.add(SecurityPITSnapshot(**values))
-            inserted += 1
-        return inserted
+        return len(pending)
