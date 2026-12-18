@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { fetchApiResult, fetchSystemStatus } from "../lib/api";
 import { MarketOverviewPanel, type MarketOverview } from "./components/market-overview";
+import { AutoRefresh } from "./components/auto-refresh";
 
 const researchLinks = [
   { href: "/scanner", title: "市场扫描", description: "筛选交易机会，构建观察池", tag: "MARKET" },
@@ -23,7 +24,7 @@ export default async function HomePage() {
   const statusLabel = connected ? "研究服务运行正常" : "研究服务暂不可用";
 
   return (
-    <main className="container homeWorkspace">
+    <main className="container homeWorkspace">\n      <AutoRefresh intervalSeconds={30} />
       <section className="homeHero">
         <div className="homeHeroCopy">
           <span className="eyebrow">PERSONAL INVESTMENT RESEARCH WORKSPACE</span>
