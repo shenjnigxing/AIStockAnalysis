@@ -16,9 +16,8 @@ The adapter therefore:
 
 * resolves every endpoint by name with a legacy fallback, so a renamed
   AkShare release does not break the pipeline;
-* selects a per-data-kind upstream priority: Sina first for daily and
-  minute bars (with Tencent/Eastmoney fallbacks for daily and Eastmoney for
-  minute), while retaining Eastmoney first for realtime quotes and master data;
+* selects a per-data-kind upstream priority: Sina first for daily bars, Eastmoney first for minute history (with Sina
+  fallback), while retaining Eastmoney first for realtime quotes and master data;
 * validates returned minute timestamps against the requested interval before
   accepting an upstream, because Sina only exposes recent trading-day minutes;
 * never fabricates prices. When every upstream fails the call raises with
