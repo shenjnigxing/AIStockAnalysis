@@ -8,7 +8,11 @@ over invented data is worse than no backtest at all.
 from __future__ import annotations
 
 from datetime import date, datetime
+from hashlib import sha256
+import json
+import math
 from statistics import mean
+from types import SimpleNamespace
 
 from stock_common.clock import utcnow
 from stock_common.errors import ConflictError
@@ -26,6 +30,11 @@ from stock_logger.audit import write_audit
 #: Minimum number of daily bars required to evaluate the strategy.
 MIN_BARS = 21
 
+#: Bump these values whenever their calculation or execution semantics change.
+NORMALIZATION_VERSION = "daily-bars-v1"
+STRATEGY_VERSION = "ma5-ma20-momentum-stop-v1"
+COST_MODEL_VERSION = "cn-a-share-commission-stamp-slippage-v1"
+
 #: Trading days per year, used for the annualised metrics.
 TRADING_DAYS_PER_YEAR = 252
 
@@ -40,6 +49,54 @@ def _std(values: list[float]) -> float:
     avg = mean(values)
     variance = sum((value - avg) ** 2 for value in values) / (len(values) - 1)
     return variance ** 0.5
+
+
+def _snapshot_bar_rows(bars: list) -> tuple[list[dict], int]:
+    """Return canonical bar values and the count of rows without ingestion time."""
+    rows: list[dict] = []
+    missing_ingestion_timestamp_count = 0
+    for bar in bars:
+        ingested_at = getattr(bar, "ingested_at", None)
+        if ingested_at is None:
+            missing_ingestion_timestamp_count += 1
+        row = {
+            "trade_date": bar.trade_date.isoformat(),
+            "open": float(bar.open),
+            "high": float(bar.high),
+            "low": float(bar.low),
+            "close": float(bar.close),
+            "volume": float(bar.volume or 0),
+            "amount": float(bar.amount or 0),
+            "source_provider": str(getattr(bar, "source_provider", "unknown") or "unknown"),
+            "upstream_provider": str(getattr(bar, "upstream_provider", "unknown") or "unknown"),
+            "adjustment_basis": str(getattr(bar, "adjustment_basis", "unknown") or "unknown"),
+            "ingested_at": ingested_at.isoformat() if ingested_at else None,
+        }
+        if not all(math.isfinite(row[key]) for key in ("open", "high", "low", "close", "volume", "amount")):
+            raise ConflictError("行情包含 NaN 或无穷值，拒绝创建研究快照。")
+        rows.append(row)
+    return rows, missing_ingestion_timestamp_count
+
+
+def _bars_from_snapshot(snapshot_json: str) -> list:
+    """Materialise the bars from the persisted snapshot, not mutable daily_bars."""
+    payload = json.loads(snapshot_json)
+    return [
+        SimpleNamespace(
+            trade_date=date.fromisoformat(row["trade_date"]),
+            open=float(row["open"]),
+            high=float(row["high"]),
+            low=float(row["low"]),
+            close=float(row["close"]),
+            volume=float(row["volume"]),
+            amount=float(row["amount"]),
+            source_provider=row["source_provider"],
+            upstream_provider=row["upstream_provider"],
+            adjustment_basis=row["adjustment_basis"],
+            ingested_at=datetime.fromisoformat(row["ingested_at"]) if row["ingested_at"] else None,
+        )
+        for row in payload["bars"]
+    ]
 
 
 def _max_drawdown(equity: list[float]) -> float:
@@ -74,10 +131,47 @@ class BacktestService:
                 "请先同步真实日线行情；系统不会生成模拟 K 线补齐历史数据。"
             )
 
+        snapshot_rows, missing_ingestion_timestamp_count = _snapshot_bar_rows(bars)
+        snapshot_payload = {
+            "normalization_version": NORMALIZATION_VERSION,
+            "symbol": symbol,
+            "bars": snapshot_rows,
+        }
+        snapshot_json = json.dumps(
+            snapshot_payload,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+        snapshot_sha256 = sha256(snapshot_json.encode("utf-8")).hexdigest()
+        source_providers = sorted({row["source_provider"] for row in snapshot_rows})
+        upstream_providers = sorted({row["upstream_provider"] for row in snapshot_rows})
+        snapshot, _created = self.uow.research_data_snapshots.create_if_absent(
+            snapshot_sha256=snapshot_sha256,
+            symbol=symbol,
+            source_provider=source_providers[0] if len(source_providers) == 1 else "mixed",
+            upstream_providers_json=dumps_json(upstream_providers),
+            start_date=bars[0].trade_date,
+            end_date=bars[-1].trade_date,
+            bar_count=len(snapshot_rows),
+            normalization_version=NORMALIZATION_VERSION,
+            missing_ingestion_timestamp_count=missing_ingestion_timestamp_count,
+            bars_json=snapshot_json,
+        )
+        # Replay from the immutable serialised snapshot, so later upserts to
+        # daily_bars cannot change the inputs used by this run.
+        bars = _bars_from_snapshot(snapshot.bars_json)
+
         job = BacktestJob(
             name=name,
             job_type=payload.get("type", "strategy"),
             params_json=dumps_json(payload),
+            data_snapshot_id=snapshot.id,
+            data_snapshot_sha256=snapshot.snapshot_sha256,
+            code_commit_sha=settings.build_commit_sha,
+            strategy_version=STRATEGY_VERSION,
+            cost_model_version=COST_MODEL_VERSION,
         )
         self.uow.session.add(job)
         self.uow.flush()
@@ -282,6 +376,22 @@ class BacktestService:
             "pending_orders_at_end": pending_orders_at_end,
             "unfilled_order_count": unfilled_order_count,
             "execution_model": "signal_after_close_fill_next_session_open",
+            "research_provenance": {
+                "snapshot_id": snapshot.id,
+                "snapshot_sha256": snapshot.snapshot_sha256,
+                "normalization_version": snapshot.normalization_version,
+                "source_provider": snapshot.source_provider,
+                "upstream_providers": json.loads(snapshot.upstream_providers_json or "[]"),
+                "start_date": snapshot.start_date.isoformat(),
+                "end_date": snapshot.end_date.isoformat(),
+                "bar_count": snapshot.bar_count,
+                "adjustment_bases": sorted({row["adjustment_basis"] for row in snapshot_rows}),
+                "missing_ingestion_timestamp_count": snapshot.missing_ingestion_timestamp_count,
+                "ingestion_provenance_complete": snapshot.missing_ingestion_timestamp_count == 0,
+                "code_commit_sha": settings.build_commit_sha,
+                "strategy_version": STRATEGY_VERSION,
+                "cost_model_version": COST_MODEL_VERSION,
+            },
             "slippage_impact": round(slippage_rate, 4),
             "cost_impact": round(fee_total / max(init_cash, 1e-6), 4),
             "capacity_hint": (
