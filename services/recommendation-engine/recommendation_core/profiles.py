@@ -226,12 +226,8 @@ class RecommendationProfileService:
         self.provider = settings.effective_market_data_provider
 
     def _enabled_keys(self) -> list[str]:
-        keys = self.uow.strategy_definitions.enabled_keys()
-        if keys:
-            return keys
-        if self.uow.strategy_definitions.count() > 0:
-            return []
-        return [item.strategy_key for item in self.registry.list_strategies()]
+        # Profile scoring follows the same explicit validation-promotion gate.
+        return self.uow.strategy_definitions.enabled_keys()
 
     def run(self, market_state: str = "neutral", limit: int = 8) -> dict[str, Any]:
         screener_run = self.uow.screener_runs.latest_for_provider(self.provider)
