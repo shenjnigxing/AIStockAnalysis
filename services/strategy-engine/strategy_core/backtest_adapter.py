@@ -6,7 +6,6 @@ unavailable until those fields are supplied from a point-in-time snapshot.
 """
 from __future__ import annotations
 
-from dataclasses import replace
 from typing import Sequence
 
 from strategy_core.strategy_engine import StrategyRegistry, StrategySignalResult
