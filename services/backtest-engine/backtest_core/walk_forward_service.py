@@ -51,7 +51,7 @@ class WalkForwardBacktestService:
             if (
                 float(metrics["annual_return"]) <= float(metrics["benchmark_return"])
                 or float(metrics["sharpe"]) < 1.0
-                or float(metrics["max_drawdown"]) > 0.25
+                or not 0.0 <= float(metrics["max_drawdown"]) <= 0.25
                 or float(metrics["calmar"]) < 0.8
                 or float(metrics["pnl_ratio"]) < 1.0
                 or metrics.get("execution_constraints_verified") is not True
