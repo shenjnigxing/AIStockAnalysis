@@ -17,6 +17,7 @@ from stock_db.repositories.backtest import (
     BacktestTradeRepository,
     ResearchDataSnapshotRepository,
 )
+from stock_db.repositories.market_state import MarketStateSnapshotRepository
 from stock_db.repositories.market import (
     DailyBarRepository,
     EventFeedRepository,
@@ -81,6 +82,7 @@ class UnitOfWork:
 
         self.stock_master = StockMasterRepository(session)
         self.security_pit_snapshots = SecurityPITSnapshotRepository(session)
+        self.market_state_snapshots = MarketStateSnapshotRepository(session)
         self.trading_calendar = TradingCalendarRepository(session)
         self.event_feed = EventFeedRepository(session)
         self.daily_bars = DailyBarRepository(session)
