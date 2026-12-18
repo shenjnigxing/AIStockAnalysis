@@ -197,10 +197,10 @@ export function StockChart({ symbol }: { symbol: string }) {
   function setNumber(key: keyof Config, value: number) {
     setConfig(current => ({ ...current, [key]: Math.max(1, Math.min(250, value || 1)) }));
   }
-  function renderLine(values: Array<number | null>, top: number, bottom: number, color: string, min = -Infinity, max = Infinity, symmetric = false) {
+  function renderLine(values: Array<number | null>, top: number, bottom: number, color: string, sharedScale?: (value: number) => number) {
     const present = values.filter((v): v is number => v !== null && Number.isFinite(v));
     if (!present.length) return null;
-    const y = makeScale(present, top, bottom, symmetric);
+    const y = sharedScale || makeScale(present, top, bottom);
     return <path d={pathFor(values, x, y)} fill="none" stroke={color} strokeWidth="1.8" vectorEffect="non-scaling-stroke" />;
   }
   function renderPanel(position: { key: "macd" | "rsi" | "kdj"; title: string; top: number; bottom: number }) {
@@ -213,23 +213,23 @@ export function StockChart({ symbol }: { symbol: string }) {
       const zero = y(0);
       elements = <>
         {visibleIndicators.histogram.map((v, i) => <rect key={i} x={x(i) - Math.max(1, PLOT_WIDTH / visible.length * .26)} y={Math.min(zero, y(v))} width={Math.max(2, PLOT_WIDTH / visible.length * .52)} height={Math.max(1, Math.abs(zero - y(v)))} fill={v >= 0 ? "#d45e5e" : "#159777"} opacity=".72" />)}
-        {renderLine(visibleIndicators.dif, innerTop, innerBottom, "#d28a35", -Infinity, Infinity, true)}
-        {renderLine(visibleIndicators.dea, innerTop, innerBottom, "#477fb5", -Infinity, Infinity, true)}
+        {renderLine(visibleIndicators.dif, innerTop, innerBottom, "#d28a35", y)}
+        {renderLine(visibleIndicators.dea, innerTop, innerBottom, "#477fb5", y)}
         <line x1={LEFT} x2={WIDTH - RIGHT} y1={zero} y2={zero} stroke="#cbd4dc" strokeDasharray="3 4" />
       </>;
     } else if (key === "rsi") {
       const y = (v: number) => innerBottom - v / 100 * (innerBottom - innerTop);
       elements = <>
         {[30, 50, 70].map(v => <g key={v}><line x1={LEFT} x2={WIDTH - RIGHT} y1={y(v)} y2={y(v)} stroke="#d8e0e7" strokeDasharray="3 4"/><text x={LEFT - 9} y={y(v) + 4} textAnchor="end" fontSize="10" fill="#8795a0">{v}</text></g>)}
-        {renderLine(visibleIndicators.rsi, innerTop, innerBottom, "#8b6ab2")}
+        {renderLine(visibleIndicators.rsi, innerTop, innerBottom, "#8b6ab2", y)}
       </>;
     } else {
       const y = (v: number) => innerBottom - (v + 10) / 130 * (innerBottom - innerTop);
       elements = <>
         {[20, 50, 80].map(v => <g key={v}><line x1={LEFT} x2={WIDTH - RIGHT} y1={y(v)} y2={y(v)} stroke="#d8e0e7" strokeDasharray="3 4"/><text x={LEFT - 9} y={y(v) + 4} textAnchor="end" fontSize="10" fill="#8795a0">{v}</text></g>)}
-        {renderLine(visibleIndicators.k, innerTop, innerBottom, "#d28a35")}
-        {renderLine(visibleIndicators.d, innerTop, innerBottom, "#477fb5")}
-        {renderLine(visibleIndicators.j, innerTop, innerBottom, "#8b6ab2")}
+        {renderLine(visibleIndicators.k, innerTop, innerBottom, "#d28a35", y)}
+        {renderLine(visibleIndicators.d, innerTop, innerBottom, "#477fb5", y)}
+        {renderLine(visibleIndicators.j, innerTop, innerBottom, "#8b6ab2", y)}
       </>;
     }
     return <g key={key}>
@@ -291,9 +291,9 @@ export function StockChart({ symbol }: { symbol: string }) {
           <svg viewBox={`0 0 ${WIDTH} ${svgHeight}`} role="img" aria-label="多周期股票K线和技术指标终端">
             <rect x={LEFT} y="16" width={PLOT_WIDTH} height="220" fill="#fff" stroke="#e8edf1"/>
             {[0,1,2,3,4].map(i => { const values=priceValues.length?priceValues:[0,1];const min=Math.min(...values),max=Math.max(...values);const v=max-(max-min)*i/4;const yy=priceY(v);return <g key={i}><line x1={LEFT} x2={WIDTH-RIGHT} y1={yy} y2={yy} stroke="#edf1f4" strokeDasharray="3 4"/><text x={LEFT-8} y={yy+4} textAnchor="end" fontSize="10" fill="#8996a2">{v.toFixed(2)}</text></g>;})}
-            {showBoll && <>{renderLine(visibleIndicators.bollUpper,24,235,"#a9b6c5")}{renderLine(visibleIndicators.bollMid,24,235,"#8b9cac")}{renderLine(visibleIndicators.bollLower,24,235,"#a9b6c5")}</>}
+            {showBoll && <>{renderLine(visibleIndicators.bollUpper,24,235,"#a9b6c5",priceY)}{renderLine(visibleIndicators.bollMid,24,235,"#8b9cac",priceY)}{renderLine(visibleIndicators.bollLower,24,235,"#a9b6c5",priceY)}</>}
             {visible.map((bar,i) => {const up=bar.close>=bar.open;const color=up?"#d65b5b":"#159777";const candleWidth=Math.max(2,Math.min(12,PLOT_WIDTH/visible.length*.58));const bodyY=priceY(Math.max(bar.open,bar.close));const bodyH=Math.max(1,Math.abs(priceY(bar.open)-priceY(bar.close)));return <g key={bar.time}><line x1={x(i)} x2={x(i)} y1={priceY(bar.high)} y2={priceY(bar.low)} stroke={color} strokeWidth="1.2"/><rect x={x(i)-candleWidth/2} y={bodyY} width={candleWidth} height={bodyH} fill={up?"#fff":"#159777"} stroke={color} strokeWidth="1.2"/></g>;})}
-            {showMA && <>{renderLine(visibleIndicators.ma1,24,235,"#e4a13b")}{renderLine(visibleIndicators.ma2,24,235,"#4787c7")}{renderLine(visibleIndicators.ma3,24,235,"#8d70b5")}</>}
+            {showMA && <>{renderLine(visibleIndicators.ma1,24,235,"#e4a13b",priceY)}{renderLine(visibleIndicators.ma2,24,235,"#4787c7",priceY)}{renderLine(visibleIndicators.ma3,24,235,"#8d70b5",priceY)}</>}
             <rect x={LEFT} y={volumeTop} width={PLOT_WIDTH} height={volumeBottom-volumeTop} fill="#fbfcfd" stroke="#e8edf1"/>
             <text x={LEFT+8} y={volumeTop+13} fontSize="10" fill="#7d8c98">成交量 VOL</text>
             {showVolume && visible.map((bar,i)=><rect key={`vol-${bar.time}`} x={x(i)-Math.max(1,PLOT_WIDTH/visible.length*.26)} y={volumeBottom-bar.volume/maxVolume*(volumeBottom-volumeTop-18)} width={Math.max(2,PLOT_WIDTH/visible.length*.52)} height={bar.volume/maxVolume*(volumeBottom-volumeTop-18)} fill={bar.close>=bar.open?"#d65b5b":"#159777"} opacity=".68"/>)}
