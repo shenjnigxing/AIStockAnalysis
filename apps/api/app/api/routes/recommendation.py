@@ -10,6 +10,7 @@ from app.schemas.market import RecommendationRunRequest
 from stock_common.json_utils import loads_json_list
 from stock_db.repositories.unit_of_work import UnitOfWork
 from recommendation_core.profiles import RecommendationProfileService
+from strategy_core.strategy_service import StrategyService
 
 router = APIRouter()
 
@@ -36,6 +37,9 @@ def _serialize(row, stock_names: dict[str, str] | None = None) -> dict:
 
 @router.post("/run")
 def run_recommendation(payload: RecommendationRunRequest, uow: UnitOfWork = Depends(get_uow)) -> dict:
+    # Materialise definitions as disabled before the recommendation gate runs;
+    # first-use state must never trigger an implicit built-in-strategy fallback.
+    StrategyService(uow).ensure_definitions()
     run, meta = container.recommendation(uow).run(
         market_state=payload.market_state,
         llm_enabled=payload.llm_enabled,
