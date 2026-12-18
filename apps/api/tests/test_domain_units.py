@@ -572,6 +572,44 @@ def test_daily_sync_rejects_entire_batch_when_one_ohlc_row_is_invalid(uow: UnitO
     assert uow.daily_bars.between("000006", "mock") == []
 
 
+def test_daily_sync_keeps_valid_ohlc_when_optional_limit_fields_are_partial(uow: UnitOfWork) -> None:
+    from data_ingest.data_sync import DataSyncService
+    from types import SimpleNamespace
+
+    service = DataSyncService(uow)
+    service.adapter = SimpleNamespace(
+        provider_name="akshare",
+        upstream_usage={"daily": "eastmoney"},
+        fetch_daily_bars=lambda **_kwargs: [{
+            "trade_date": date(2026, 3, 2),
+            "open": 10.0,
+            "high": 10.5,
+            "low": 9.5,
+            "close": 10.1,
+            "volume": 1000,
+            "amount": 10100,
+            "is_suspended": False,
+            "limit_up_price": 11.0,
+            "limit_down_price": None,
+            "limit_rule_source": "eastmoney",
+            "limit_rule_version": "provider-v1",
+        }],
+    )
+
+    job = service.sync_daily(["000011"], date(2026, 3, 2), date(2026, 3, 2))
+    saved = uow.daily_bars.between("000011", "akshare")
+    issues = uow.data_quality_issues.recent(limit=100)
+
+    assert job.status == "completed"
+    assert len(saved) == 1
+    assert saved[0].close == pytest.approx(10.1)
+    assert saved[0].is_suspended is False
+    assert saved[0].limit_up_price is None
+    assert saved[0].limit_down_price is None
+    assert saved[0].limit_rule_source == "unknown"
+    assert any(issue.issue_type == "execution_constraints_unknown" and issue.symbol == "000011" for issue in issues)
+
+
 def test_daily_sync_rejects_duplicate_dates_without_checkpoint_advance(uow: UnitOfWork) -> None:
     duplicate_rows = [
         {
