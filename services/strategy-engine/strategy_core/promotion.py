@@ -26,6 +26,12 @@ def _metrics_issue(metrics: Any, label: str) -> str | None:
         value = metrics.get(key)
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(float(value)):
             return f"{label}指标缺失或无效：{key}"
+    if float(metrics["turnover"]) < 0:
+        return f"{label}换手率不能为负数"
+    if not 0.0 <= float(metrics["win_rate"]) <= 1.0:
+        return f"{label}胜率必须位于0到1之间"
+    if float(metrics["pnl_ratio"]) < 0:
+        return f"{label}盈亏比不能为负数"
     costs = metrics.get("cost_assumptions")
     if not isinstance(costs, Mapping):
         return f"{label}成本假设缺失"
@@ -33,6 +39,8 @@ def _metrics_issue(metrics: Any, label: str) -> str | None:
         value = costs.get(key)
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(float(value)):
             return f"{label}成本假设缺失或无效：{key}"
+        if float(value) < 0:
+            return f"{label}成本假设不能为负数：{key}"
     return None
 
 
