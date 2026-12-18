@@ -7,6 +7,8 @@ from recommendation_core.profiles import (
     LOW_VOL_MIN_AVERAGE_AMOUNT_20D,
     PROFILE_MIN_CANDIDATES,
     PROFILE_MIN_QUALIFIED_SCORE,
+    PROFILE_HARD_DAILY_RANGE_PCT,
+    _profile_hard_risk_issue,
     _profile_minimum_candidate_issue,
     _profile_score_issue,
     PROFILE_CORE_HITS,
@@ -240,3 +242,10 @@ def test_profile_requires_minimum_score_and_minimum_qualified_candidates():
     assert _profile_score_issue(float("nan")) == "综合评分低于60分准入线"
     assert _profile_minimum_candidate_issue(2) is None
     assert _profile_minimum_candidate_issue(1) == "合格标的仅1只，少于最低要求2只，暂不生成推荐"
+
+
+def test_extreme_20d_surge_and_daily_range_are_hard_downgrades():
+    assert PROFILE_HARD_DAILY_RANGE_PCT == 7.5
+    assert "强制降级" in _profile_hard_risk_issue(0.0, 46.0, 0.0, 3.0)
+    assert "强制降级" in _profile_hard_risk_issue(0.0, 20.0, 0.0, 7.6)
+    assert _profile_hard_risk_issue(0.0, 20.0, 0.0, 7.5) is None
