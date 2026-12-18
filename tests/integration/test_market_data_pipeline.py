@@ -32,6 +32,8 @@ class FakeFallbackAdapter:
     }
 
     def fetch_daily_bars(self, symbol: str, start_date: date, end_date: date):
+        if symbol == "000001":
+            raise RuntimeError("simulated upstream outage")
         return [{
             "symbol": symbol,
             "trade_date": date(2026, 12, 17),
@@ -144,3 +146,29 @@ def test_sync_routes_persist_actual_fallback_source_provider(api_client) -> None
         assert daily is not None and daily.source_provider == "sina"
         assert quote is not None and quote.source_provider == "sina"
         assert minute is not None and minute.source_provider == "sina"
+
+
+
+def test_daily_sync_reports_partial_when_one_symbol_fails(api_client) -> None:
+    client, session_factory = api_client
+    response = client.post(
+        "/api/data/sync/daily",
+        json={
+            "symbols": ["600519", "000001"],
+            "start_date": "2026-12-17",
+            "end_date": "2026-12-17",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "partial"
+    assert payload["result"]["failed_symbols"] == ["000001"]
+    assert payload["result"]["source_provider"] == "sina"
+
+    with session_factory() as session:
+        persisted = session.scalar(select(DailyBar).where(DailyBar.symbol == "600519"))
+        missing = session.scalar(select(DailyBar).where(DailyBar.symbol == "000001"))
+        assert persisted is not None
+        assert persisted.source_provider == "sina"
+        assert missing is None
