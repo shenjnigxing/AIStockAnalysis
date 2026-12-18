@@ -183,6 +183,20 @@ class MinuteBarRepository(BaseRepository[MinuteBar]):
         return count
 
 
+
+    def recent(self, symbol: str, provider: str, limit: int = 2000) -> list[MinuteBar]:
+        """Return the latest minute bars in chronological order."""
+        stmt = (
+            select(MinuteBar)
+            .where(MinuteBar.symbol == symbol, MinuteBar.source_provider == provider)
+            .order_by(desc(MinuteBar.bar_time))
+            .limit(limit)
+        )
+        rows = list(self.session.scalars(stmt).all())
+        rows.reverse()
+        return rows
+
+
 class RealtimeQuoteRepository(BaseRepository[RealtimeQuote]):
     model = RealtimeQuote
 
