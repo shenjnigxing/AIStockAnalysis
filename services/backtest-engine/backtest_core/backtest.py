@@ -538,6 +538,7 @@ class BacktestService:
             "slippage_cost": round(slippage_cost_total / max(init_cash, 1e-6), 6),
             "max_participation_rate": round(max_participation_rate, 4),
             "execution_model": "signal_after_close_fill_next_session_open",
+            "stamp_tax_rate": round(stamp_tax_rate, 6),
             "research_provenance": {
                 "snapshot_id": snapshot.id,
                 "snapshot_sha256": snapshot.snapshot_sha256,
