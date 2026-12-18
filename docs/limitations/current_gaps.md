@@ -91,3 +91,11 @@
 8. 调度、告警和恢复演练。
 
 在上述能力实现并有可复现测试前，不应改变本页状态标记。\n\n### 策略回测接入边界（2026-12-18）\n\n- 已增加 StrategyBacktestEvaluator，允许 Backtest API 通过 `strategy_key` 调用技术指标类注册表战法；旧请求仍走 MA5/MA20 兼容逻辑。\n- 适配器只暴露当前交易日及之前的日线，且保留原 T+1 开盘撮合和执行限制。\n- 依赖 VWAP、资金流、事件、龙虎榜、回购/业绩证据的战法在 PIT 数据接入前不可用于历史回测。\n- Walk-forward 参数搜索和逐折真实回测、逐日市场状态快照、验证报告自动晋级仍未实现。\n
+
+### Walk-forward 真实执行状态（2026-12-18）
+
+- 已新增 `WalkForwardBacktestService` 和 `POST /api/backtest/walk-forward/run`，每个训练候选、OOS 折和最终 holdout 均调用真实 BacktestService，生成可追溯的独立回测任务/报告/交易/净值数据。
+- 当前三折配置固定要求训练窗、每折测试窗和 holdout 各至少 756 根，最低总样本 3780 根；数据不足直接拒绝。
+- 参数搜索目前仅支持通用 `hit_threshold` 五档候选；每种战法自己的参数空间仍需逐项建模。
+- 晋级阈值目前固定为 OOS 年化收益高于基准、Sharpe≥1、最大回撤≤25%、Calmar≥0.8、盈亏比≥1，且所有执行限制证据完整。
+- 市场状态仍是请求级静态值，不是历史逐日 PIT 状态；多标的/组合级验证、逐日 PIT 股票池、Deflated Sharpe 和参数邻域稳定性仍未实现。
