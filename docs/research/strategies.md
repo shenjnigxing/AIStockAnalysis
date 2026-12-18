@@ -84,7 +84,14 @@ StrategyService.ensure_definitions() 首次使用时将内置 STRATEGY_SPECS 实
 
 /evaluate 接收 StrategyEvaluateRequest，其中 context 由调用方提供。批量评估应复用同一上下文口径。
 
-## 8. 晋级门禁与当前限制\n\n- Walk-forward 验证报告必须使用 expanding-window + sealed final holdout，至少 3 折；holdout 不得参与参数选择。\n- 样本外折和最终 holdout 均需提供年化、夏普、最大回撤、Calmar、换手、胜率、盈亏比、基准收益和完整成本假设。\n- 参数搜索试验次数必须记录；缺失字段、holdout 泄漏或 `promotion_eligible` 不为 true 时，策略不能设为 passed。\n- 当前已完成报告校验、状态持久化和推荐准入过滤；Walk-forward 执行结果自动写入策略注册表的端到端编排尚未接通。故默认没有任何策略自动晋级，必须先接入真实验证流水线，不能手工伪造通过状态。\n\n## 9. 新增策略检查清单
+## 8. 晋级门禁与当前限制
+
+- Walk-forward 验证报告必须使用 expanding-window + sealed final holdout，至少 3 折；holdout 不得参与参数选择。
+- 样本外折和最终 holdout 均需提供年化、夏普、最大回撤、Calmar、换手、胜率、盈亏比、基准收益和完整成本假设。
+- 参数搜索试验次数必须记录；缺失字段、holdout 泄漏或 `promotion_eligible` 不为 true 时，策略不能设为 passed。
+- 当前已完成报告校验、状态持久化和推荐准入过滤；Walk-forward 执行结果自动写入策略注册表的端到端编排尚未接通。故默认没有任何策略自动晋级，必须先接入真实验证流水线，不能手工伪造通过状态。
+
+## 9. 新增策略检查清单
 
 - 使用共享特征，不在策略里重复实现不同口径的 MA/量比；
 - 规定缺失数据行为，不用未经核验的 0 伪装成真实数据；
