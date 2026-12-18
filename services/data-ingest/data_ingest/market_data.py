@@ -539,6 +539,7 @@ class AkshareMarketDataAdapter:
         endpoints = (
             ("stock_zh_a_hist_em", lambda fn: fn(symbol=symbol, period="daily", start_date=start, end_date=end, adjust=adjust)),
             ("stock_zh_a_hist_sina", lambda fn: fn(symbol=f"{market_prefix(symbol)}{symbol}", period="daily", start_date=start, end_date=end, adjust=adjust)),
+            ("stock_zh_a_hist_tx", lambda fn: fn(symbol=f"{market_prefix(symbol)}{symbol}", start_date=start, end_date=end, adjust=adjust)),
         )
         frame = None
         upstream = ""
@@ -747,27 +748,50 @@ class AkshareMarketDataAdapter:
 
         # A-share breadth: use the complete Eastmoney spot snapshot, not the
         # small subset of symbols stored in the user's watchlist.
-        try:
-            frame = _spot_eastmoney(self._ak)
-            if frame is None or frame.empty:
-                raise RuntimeError("A股全市场快照为空")
-            columns = list(frame.columns)
-            change_col = self._column_or_raise(columns, SPOT_COLUMNS, "change_pct", "eastmoney")
+        breadth_failures: list[str] = []
+        breadth_frame = None
+        breadth_source = ""
+        for source_name, fetcher in (("东方财富", _spot_eastmoney), ("新浪", _spot_sina)):
+            try:
+                candidate = fetcher(self._ak)
+                if candidate is None or candidate.empty:
+                    raise RuntimeError("返回空数据")
+                columns = list(candidate.columns)
+                change_col = _find_column(columns, SPOT_COLUMNS, "change_pct")
+                if change_col is None:
+                    raise RuntimeError("缺少涨跌幅字段")
+                valid_changes = [
+                    _to_float(value) for value in candidate[change_col].tolist()
+                    if value is not None and str(value).strip() not in {"", "-", "nan", "None"}
+                ]
+                if not valid_changes:
+                    raise RuntimeError("没有有效涨跌幅记录")
+                breadth_frame, breadth_source = candidate, source_name
+                break
+            except Exception as exc:
+                breadth_failures.append(f"{source_name}：{type(exc).__name__}: {exc}")
+                logger.warning("Market breadth source %s failed: %s", source_name, exc)
+        if breadth_frame is not None:
+            columns = list(breadth_frame.columns)
+            change_col = self._column_or_raise(columns, SPOT_COLUMNS, "change_pct", breadth_source)
             amount_col = _find_column(columns, SPOT_COLUMNS, "amount")
-            changes = [_to_float(value) for value in frame[change_col].tolist()]
+            changes = [
+                _to_float(value) for value in breadth_frame[change_col].tolist()
+                if value is not None and str(value).strip() not in {"", "-", "nan", "None"}
+            ]
             result["ashares"] = {
                 "available": True,
                 "total": len(changes),
                 "up": sum(value > 0 for value in changes),
                 "down": sum(value < 0 for value in changes),
                 "flat": sum(value == 0 for value in changes),
-                "amount": sum(_to_float(value) for value in frame[amount_col].tolist()) if amount_col else None,
-                "source": "东方财富全市场快照",
+                "amount": sum(_to_float(value) for value in breadth_frame[amount_col].tolist()) if amount_col else None,
+                "source": f"{breadth_source}全市场快照",
                 "captured_at": captured_at,
-                "notice": "按最新涨跌幅统计；停牌或缺少有效涨跌幅的证券以数据源返回为准。",
+                "notice": "按最新有效涨跌幅统计；不同数据源的证券覆盖范围可能略有差异。",
             }
-        except Exception as exc:
-            result["ashares"]["notice"] = f"A股全市场涨跌统计获取失败：{type(exc).__name__}: {exc}"
+        else:
+            result["ashares"]["notice"] = "A股全市场涨跌统计获取失败：" + "；".join(breadth_failures)
 
         # Global benchmark indices. Filter a compact, familiar set from the
         # provider's global-index universe; do not expose raw provider codes.
