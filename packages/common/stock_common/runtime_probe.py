@@ -109,4 +109,8 @@ almost every report.
         f"请使用当前解释器安装 AkShare：{executable} -m pip install akshare==1.20.78，"
         "然后重新启动 API。"
     )
+    parts.append(
+        "在 Windows 上请使用仓库根目录的 infra/scripts/start_api.ps1 启动 API；"
+        "不要直接使用 uvicorn --reload，以免重载子进程切换到基础解释器。"
+    )
     return "".join(parts)
