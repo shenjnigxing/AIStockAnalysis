@@ -241,6 +241,87 @@ def test_backtest_does_not_force_liquidate_or_fill_final_bar_signal(uow: UnitOfW
     assert metrics["ending_market_value"] == pytest.approx(0)
 
 
+def test_backtest_uses_immutable_snapshot_and_records_provenance(uow: UnitOfWork) -> None:
+    from backtest_core.backtest import BacktestService
+    from stock_common.json_utils import loads_json
+
+    start = date(2026, 2, 1)
+    ingested_at = datetime(2026, 12, 1, 8, 30)
+    for offset in range(40):
+        close = 10.0 + offset * 0.05
+        uow.session.add(
+            DailyBar(
+                symbol="000004",
+                trade_date=start + timedelta(days=offset),
+                open=close,
+                high=close + 0.2,
+                low=close - 0.2,
+                close=close,
+                volume=1000,
+                amount=close * 1000,
+                source_provider="mock",
+                upstream_provider="unit-test-upstream",
+                adjustment_basis="raw",
+                ingested_at=ingested_at,
+            )
+        )
+    uow.commit()
+
+    service = BacktestService(uow)
+    first_job = service.run({"symbol": "000004", "name": "snapshot-first"})
+    first_snapshot = uow.research_data_snapshots.get(first_job.data_snapshot_id)
+    assert first_snapshot is not None
+    assert len(first_snapshot.snapshot_sha256) == 64
+    assert first_snapshot.bar_count == 40
+    assert first_snapshot.missing_ingestion_timestamp_count == 0
+    original_snapshot_json = first_snapshot.bars_json
+
+    first_metrics = loads_json(service.report(first_job.id).metrics_json, default={})
+    provenance = first_metrics["research_provenance"]
+    assert provenance["snapshot_id"] == first_snapshot.id
+    assert provenance["snapshot_sha256"] == first_snapshot.snapshot_sha256
+    assert provenance["source_provider"] == "mock"
+    assert provenance["upstream_providers"] == ["unit-test-upstream"]
+    assert provenance["adjustment_bases"] == ["raw"]
+    assert provenance["ingestion_provenance_complete"] is True
+    assert first_job.data_snapshot_sha256 == first_snapshot.snapshot_sha256
+    assert first_job.strategy_version
+    assert first_job.cost_model_version
+
+    # Identical inputs reuse the same content-addressed snapshot.
+    identical_job = service.run({"symbol": "000004", "name": "snapshot-identical"})
+    assert identical_job.data_snapshot_id == first_job.data_snapshot_id
+    assert identical_job.data_snapshot_sha256 == first_job.data_snapshot_sha256
+
+    # The operational daily_bars table is mutable; the research snapshot is not.
+    uow.daily_bars.upsert([
+        {
+            "symbol": "000004",
+            "trade_date": start,
+            "open": 99.0,
+            "high": 100.0,
+            "low": 98.0,
+            "close": 99.5,
+            "volume": 2000,
+            "amount": 199000,
+            "source_provider": "mock",
+            "upstream_provider": "replacement-upstream",
+            "adjustment_basis": "raw",
+            "ingested_at": datetime(2026, 12, 2, 8, 30),
+        }
+    ])
+    uow.commit()
+
+    persisted_snapshot = uow.research_data_snapshots.get(first_job.data_snapshot_id)
+    assert persisted_snapshot is not None
+    assert persisted_snapshot.bars_json == original_snapshot_json
+    assert persisted_snapshot.snapshot_sha256 == first_job.data_snapshot_sha256
+
+    changed_job = service.run({"symbol": "000004", "name": "snapshot-changed"})
+    assert changed_job.data_snapshot_id != first_job.data_snapshot_id
+    assert changed_job.data_snapshot_sha256 != first_job.data_snapshot_sha256
+
+
 def test_backtest_runs_on_persisted_provider_matched_bars(uow: UnitOfWork) -> None:
     from backtest_core.backtest import BacktestService
 
