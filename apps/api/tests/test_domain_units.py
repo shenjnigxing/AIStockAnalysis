@@ -354,6 +354,103 @@ def test_backtest_runs_on_persisted_provider_matched_bars(uow: UnitOfWork) -> No
 
 
 # ----------------------------------------------------------------------
+# data sync fail-closed rules
+# ----------------------------------------------------------------------
+def _fake_daily_sync_service(uow: UnitOfWork, fetched_rows: list[dict]):
+    from types import SimpleNamespace
+
+    from data_ingest.data_sync import DataSyncService
+
+    service = DataSyncService(uow)
+    service.adapter = SimpleNamespace(
+        provider_name="mock",
+        upstream_usage={"daily": "unit-test-upstream"},
+        fetch_daily_bars=lambda **_kwargs: fetched_rows,
+    )
+    return service
+
+
+def test_daily_sync_empty_response_does_not_advance_checkpoint(uow: UnitOfWork) -> None:
+    checkpoint = uow.sync_checkpoints.get_or_create("daily", "000005")
+    checkpoint.checkpoint_value = "2026-01-31"
+    uow.commit()
+
+    job = _fake_daily_sync_service(uow, []).sync_daily(
+        ["000005"], date(2026, 2, 1), date(2026, 2, 2)
+    )
+
+    saved_checkpoint = uow.sync_checkpoints.get_or_create("daily", "000005")
+    assert job.status == "partial"
+    assert "000005" in loads_json(job.result_json, default={})["failed_symbols"]
+    assert saved_checkpoint.checkpoint_value == "2026-01-31"
+    assert uow.daily_bars.between("000005", "mock") == []
+
+
+def test_daily_sync_rejects_entire_batch_when_one_ohlc_row_is_invalid(uow: UnitOfWork) -> None:
+    valid_row = {
+        "trade_date": date(2026, 2, 2),
+        "open": 10.0,
+        "high": 10.5,
+        "low": 9.5,
+        "close": 10.1,
+        "volume": 1000,
+        "amount": 10100,
+    }
+    invalid_row = {
+        **valid_row,
+        "trade_date": date(2026, 2, 3),
+        "high": float("nan"),
+    }
+    checkpoint = uow.sync_checkpoints.get_or_create("daily", "000006")
+    checkpoint.checkpoint_value = "2026-02-01"
+    uow.commit()
+
+    job = _fake_daily_sync_service(uow, [valid_row, invalid_row]).sync_daily(
+        ["000006"], date(2026, 2, 2), date(2026, 2, 3)
+    )
+
+    saved_checkpoint = uow.sync_checkpoints.get_or_create("daily", "000006")
+    assert job.status == "partial"
+    assert saved_checkpoint.checkpoint_value == "2026-02-01"
+    assert uow.daily_bars.between("000006", "mock") == []
+
+
+def test_daily_sync_rejects_duplicate_dates_without_checkpoint_advance(uow: UnitOfWork) -> None:
+    duplicate_rows = [
+        {
+            "trade_date": date(2026, 2, 2),
+            "open": 10.0,
+            "high": 10.5,
+            "low": 9.5,
+            "close": 10.1,
+            "volume": 1000,
+            "amount": 10100,
+        },
+        {
+            "trade_date": date(2026, 2, 2),
+            "open": 10.1,
+            "high": 10.6,
+            "low": 9.6,
+            "close": 10.2,
+            "volume": 1100,
+            "amount": 11220,
+        },
+    ]
+    checkpoint = uow.sync_checkpoints.get_or_create("daily", "000007")
+    checkpoint.checkpoint_value = "2026-02-01"
+    uow.commit()
+
+    job = _fake_daily_sync_service(uow, duplicate_rows).sync_daily(
+        ["000007"], date(2026, 2, 2), date(2026, 2, 2)
+    )
+
+    saved_checkpoint = uow.sync_checkpoints.get_or_create("daily", "000007")
+    assert job.status == "partial"
+    assert saved_checkpoint.checkpoint_value == "2026-02-01"
+    assert uow.daily_bars.between("000007", "mock") == []
+
+
+# ----------------------------------------------------------------------
 # strategy engine
 # ----------------------------------------------------------------------
 def test_registry_exposes_the_full_strategy_catalogue() -> None:
